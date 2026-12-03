@@ -156,6 +156,10 @@ export class Property {
   @Column({ name: 'pet_friendly', type: 'boolean', default: false })
   petFriendly!: boolean;
 
+  /** Connected to an underground drainage line. */
+  @Column({ name: 'drainage_facility', type: 'boolean', default: false })
+  drainageFacility!: boolean;
+
   @Column({ name: 'maintenance_charges', type: 'varchar', length: 100, nullable: true })
   maintenanceCharges!: string | null;
 

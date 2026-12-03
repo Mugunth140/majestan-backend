@@ -331,6 +331,7 @@ export class AdminPropertiesService {
         projectName: payload.projectName,
         negotiable: payload.negotiable ?? false,
         petFriendly: payload.petFriendly ?? false,
+        drainageFacility: payload.drainageFacility ?? false,
         maintenanceCharges: payload.maintenanceCharges,
         securityDeposit: payload.securityDeposit,
         bookingAmount: payload.bookingAmount,
@@ -769,6 +770,7 @@ export class AdminPropertiesService {
       if (payload.projectName !== undefined) updateData.projectName = payload.projectName;
       if (payload.negotiable !== undefined) updateData.negotiable = payload.negotiable;
       if (payload.petFriendly !== undefined) updateData.petFriendly = payload.petFriendly;
+      if (payload.drainageFacility !== undefined) updateData.drainageFacility = payload.drainageFacility;
       if (payload.maintenanceCharges !== undefined) updateData.maintenanceCharges = payload.maintenanceCharges;
       if (payload.securityDeposit !== undefined) updateData.securityDeposit = payload.securityDeposit;
       if (payload.bookingAmount !== undefined) updateData.bookingAmount = payload.bookingAmount;

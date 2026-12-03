@@ -312,6 +312,7 @@ export class CreatePropertyDto {
 
   @IsOptional() @IsBoolean() negotiable?: boolean;
   @IsOptional() @IsBoolean() petFriendly?: boolean;
+  @IsOptional() @IsBoolean() drainageFacility?: boolean;
   @IsOptional() @IsString() maintenanceCharges?: string;
   @IsOptional() @IsString() securityDeposit?: string;
   @IsOptional() @IsString() bookingAmount?: string;
