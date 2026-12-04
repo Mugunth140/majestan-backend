@@ -81,6 +81,16 @@ export function localityLabel(name: string, city: string) {
   );
   return withoutCity.trim() || cleaned;
 }
+/**
+ * A place name for titles and headings. Some registry rows are stored all in
+ * lowercase ("peelamedu"); those get each word capitalised. Names typed with
+ * any capitals ("RS Puram", "R.S. Puram") are kept as written.
+ */
+export function displayName(name: string) {
+  return name && name === name.toLowerCase()
+    ? name.replace(/(^|[\s\-(./])([a-z])/g, (_, before, letter) => before + letter.toUpperCase())
+    : name;
+}
 export function json<T>(value: unknown, fallback: T): T {
   if (value == null) return fallback;
   if (typeof value === 'string') {

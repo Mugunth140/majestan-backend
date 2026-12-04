@@ -498,7 +498,8 @@ export function defaultSections(scope: string) {
         : '{Property_Name} Photos & Gallery',
       intro_text: '',
       canonical_url: '',
-      robots_index: true,
+      // Thin gallery pages: kept out of the index, links still followed.
+      robots_index: false,
     },
     ...(project
       ? {

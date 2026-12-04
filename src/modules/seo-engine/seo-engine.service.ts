@@ -29,6 +29,7 @@ import {
   PROPERTY_TYPES,
   renderTemplate,
   SITE,
+  displayName,
   slug,
   localityLabel,
   collapseRedirects,
@@ -50,6 +51,13 @@ const MIN_INDEXABLE_LISTINGS = 1;
 /** A published project with an available unit for sale or rent, as listing pages show them. */
 const liveProject = (mode: 'sale' | 'rent') =>
   `p.status IN ('published','booked') AND EXISTS(SELECT 1 FROM project_units u WHERE u.project_id=p.id AND (u.status='available' OR p.status='booked') AND u.listing_mode='${mode}')`;
+
+/** Majestan's own profiles, as linked in the site footer. */
+const ORGANIZATION_PROFILES = [
+  'https://www.facebook.com/share/1Bz4FQeYEu/',
+  'https://www.instagram.com/majestanrealty',
+  'https://www.youtube.com/@MajestanRealty',
+];
 
 @Injectable()
 export class SeoEngineService {
@@ -431,6 +439,18 @@ export class SeoEngineService {
         )
           throw new BadRequestException(`Invalid organization ${key}`);
       }
+      if (
+        org.sameAs !== undefined &&
+        (!Array.isArray(org.sameAs) ||
+          org.sameAs.some(
+            (url: unknown) =>
+              typeof url !== 'string' ||
+              (url.trim() !== '' && !/^https:\/\/\S+$/.test(url.trim())),
+          ))
+      )
+        throw new BadRequestException(
+          'Organization profiles must be https:// links, one per line',
+        );
     }
 
     if (settings?.expired_redirect_path)
@@ -1327,7 +1347,7 @@ export class SeoEngineService {
       coworking: 'Place',
     };
     const entity = entityFields({
-      sub_locality_override: locality,
+      sub_locality_override: displayName(locality),
       pincode: extra.pincode || target?.pincode || '',
       builder_name: builderName,
       rera_number: target?.rera_number || '',
@@ -1631,10 +1651,30 @@ export class SeoEngineService {
         rule?.bottom_content || config?.settings?.legacy_bottom_content || '';
       resolved.faqs = [...resolved.faqs, ...json<any[]>(rule?.faqs, [])];
       if (rule?.auto_stats_faqs && data.stats) {
+        // Property listing pages also show matching projects, so count both
+        // or the FAQ contradicts the grid it sits under.
+        const listed =
+          rule.inventory_kind === 'project'
+            ? Number(data.stats.total)
+            : Number(data.stats.total) +
+              (
+                await this.matchingInventory({
+                  ...rule,
+                  inventory_kind: 'project',
+                  project_type: rule.property_type || null,
+                })
+              ).stats.total;
         resolved.faqs.push({
           question: `How many ${variables.Property_Type.toLowerCase()} are available for ${variables.Transaction_Type.toLowerCase()} in ${variables.Location}?`,
-          answer: `Majestan Realty currently lists ${data.stats.total} matching active listings.`,
+          answer: `Majestan Realty currently lists ${listed} matching active listings.`,
         });
+        const { min_price: low, max_price: high, priced_count: priced } =
+          data.stats;
+        if (Number(priced) >= 2 && Number(low) > 0 && Number(high) > Number(low))
+          resolved.faqs.push({
+            question: `What is the ${intent === 'rent' ? 'monthly rent' : 'price'} range for ${variables.Property_Type.toLowerCase()} in ${variables.Location}?`,
+            answer: `${intent === 'rent' ? 'Monthly rents' : 'Asking prices'} range from ${priceLabel(low)} to ${priceLabel(high)}, based on ${priced} listings with a stated ${intent === 'rent' ? 'rent' : 'price'}.`,
+          });
         if (data.stats.average_price_sqft)
           resolved.faqs.push({
             question: `What is the average ${intent === 'rent' ? 'monthly rent' : 'asking price'} per square foot in ${variables.Location}?`,
@@ -2174,6 +2214,13 @@ export class SeoEngineService {
   async organization() {
     const config = await this.technical(),
       org = config?.settings?.organization || {};
+    // Defaults are the profiles linked in the site footer and the hours on
+    // /contact-us; the SEO admin overrides them (add the Google Business
+    // Profile link there).
+    const profiles: string[] = Array.isArray(org.sameAs)
+      ? org.sameAs.map((url: string) => String(url).trim()).filter(Boolean)
+      : [];
+    const sameAs = profiles.length ? profiles : ORGANIZATION_PROFILES;
     return {
       '@context': 'https://schema.org',
       '@type': ['Organization', 'RealEstateAgent'],
@@ -2181,7 +2228,14 @@ export class SeoEngineService {
       name: org.name || 'Majestan Realty',
       url: SITE,
       logo: SITE + '/assets/images/logo/logo.png',
+      image: SITE + '/assets/images/logo/logo.png',
       telephone: org.telephone,
+      email: org.email || 'info@majestanrealty.com',
+      openingHours: org.openingHours || 'Mo-Sa 09:00-18:00',
+      ...(org.addressLocality
+        ? { areaServed: { '@type': 'City', name: org.addressLocality } }
+        : {}),
+      sameAs,
       address: {
         '@type': 'PostalAddress',
         streetAddress: org.streetAddress,

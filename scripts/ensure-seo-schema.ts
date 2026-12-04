@@ -12,11 +12,12 @@ import { AddPropertyPricePerSqft1785900000000 } from '../src/database/migrations
 import { PropertyTypeSeoTemplates1785100000000 } from '../src/database/migrations/1785100000000-PropertyTypeSeoTemplates';
 import { SeoAuditRemediation1785200000000 } from '../src/database/migrations/1785200000000-SeoAuditRemediation';
 import { SanitizePropertySlugs1785500000000 } from '../src/database/migrations/1785500000000-SanitizePropertySlugs';
+import { NoindexPhotoSubpages1787000000000 } from '../src/database/migrations/1787000000000-NoindexPhotoSubpages';
 import dataSource from '../src/database/data-source';
 import { SeoCanonicalType1785000000000 } from '../src/database/migrations/1785000000000-SeoCanonicalType';
 
 async function run() {
-  dataSource.setOptions({ migrations: [PropertyPetFriendly1786700000000,PropertyUploadAttribution1786600000000,LegacyIndividualBathrooms1786500000000,CommercialGeneralAreaMapping1786400000000, PropertyCurationTwo1786300000000, SeoCanonicalType1785000000000, PropertyTypeSeoTemplates1785100000000, SeoAuditRemediation1785200000000, SanitizePropertySlugs1785500000000, AddInvestmentPropertyType1785700000000, AddPgServiceApartmentType1785800000000, AddPropertyPricePerSqft1785900000000, PropertySpecificationRefinements1786000000000, IndustrialLandAndFarmHouse1786100000000, CommercialRentalSpecialPurpose1786200000000] });
+  dataSource.setOptions({ migrations: [NoindexPhotoSubpages1787000000000,PropertyPetFriendly1786700000000,PropertyUploadAttribution1786600000000,LegacyIndividualBathrooms1786500000000,CommercialGeneralAreaMapping1786400000000, PropertyCurationTwo1786300000000, SeoCanonicalType1785000000000, PropertyTypeSeoTemplates1785100000000, SeoAuditRemediation1785200000000, SanitizePropertySlugs1785500000000, AddInvestmentPropertyType1785700000000, AddPgServiceApartmentType1785800000000, AddPropertyPricePerSqft1785900000000, PropertySpecificationRefinements1786000000000, IndustrialLandAndFarmHouse1786100000000, CommercialRentalSpecialPurpose1786200000000] });
   await dataSource.initialize();
   try {
     const applied = await dataSource.runMigrations({ transaction: 'none' });

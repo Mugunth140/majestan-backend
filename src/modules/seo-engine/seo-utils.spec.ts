@@ -1,4 +1,5 @@
 import {
+  displayName,
   pathValue,
   isInventorySlugPath,
   intentWhere,
@@ -74,4 +75,17 @@ describe('SEO routing and intent boundaries', () => {
         Location: 'Coimbatore',
       }),
     ).toBe('Apartment in Coimbatore'));
+});
+
+describe('displayName', () => {
+  it.each([
+    ['peelamedu', 'Peelamedu'],
+    ['sai baba colony', 'Sai Baba Colony'],
+    ['r.s. puram', 'R.S. Puram'],
+    ['RS Puram', 'RS Puram'],
+    ['Saravanampatti', 'Saravanampatti'],
+    ['', ''],
+  ])('%s -> %s', (name, shown) => {
+    expect(displayName(name)).toBe(shown);
+  });
 });

@@ -1,5 +1,6 @@
 import { PropertyPetFriendly1786700000000 } from './migrations/1786700000000-PropertyPetFriendly';
 import { PropertyDrainageFacility1786900000000 } from './migrations/1786900000000-PropertyDrainageFacility';
+import { NoindexPhotoSubpages1787000000000 } from './migrations/1787000000000-NoindexPhotoSubpages';
 import { PropertyUploadAttribution1786600000000 } from './migrations/1786600000000-PropertyUploadAttribution';
 import { LegacyIndividualBathrooms1786500000000 } from './migrations/1786500000000-LegacyIndividualBathrooms';
 import { CommercialGeneralAreaMapping1786400000000 } from './migrations/1786400000000-CommercialGeneralAreaMapping';
@@ -88,6 +89,7 @@ export default new DataSource({
   logging: parseBoolean(process.env.TYPEORM_LOGGING, false),
   migrationsTableName: 'migrations',
   migrations: [
+    NoindexPhotoSubpages1787000000000,
     PropertyDrainageFacility1786900000000,
     PropertyPetFriendly1786700000000,
     PropertyUploadAttribution1786600000000,
