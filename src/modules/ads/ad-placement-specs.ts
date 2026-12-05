@@ -51,6 +51,11 @@ export const AD_PLACEMENT_SPECS: Record<AdPlacement, AdPlacementSpec> = {
     mobile: { ratio: [4, 5], bounds: { width: 1080, height: 1350 }, required: false },
     audiences: ['buy', 'rent', 'projects'],
   },
+  // Home banner on phones — one 2:1 image
+  [AdPlacement.HeroMobile]: {
+    desktop: { ratio: [2, 1], bounds: { width: 1080, height: 540 } },
+    audiences: [],
+  },
   // Reserved, not rendered on the site yet
   [AdPlacement.Announcement]: HERO,
   [AdPlacement.Popup]: HERO,

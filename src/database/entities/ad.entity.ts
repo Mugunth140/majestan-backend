@@ -14,6 +14,7 @@ export enum AdPlacement {
   ListingFeed = 'listing_feed',
   Announcement = 'announcement',
   Popup = 'popup',
+  HeroMobile = 'hero_mobile',
 }
 
 export enum AdLinkType {
