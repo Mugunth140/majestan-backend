@@ -180,6 +180,19 @@ export class PropertiesService {
       );
     }
 
+    // Possession status is free text across CRM, admin and owner posts
+    // ("Ready To Move", "Ready to move", "Immediate", "Future Date", ...).
+    if (query.listingType !== 'Rent' && query.possession) {
+      qb.andWhere(
+        "LOWER(TRIM(REPLACE(COALESCE(details.possessionStatus, ''), '_', ' '))) IN (:...fPossession)",
+        {
+          fPossession: query.possession === 'ready_to_move'
+            ? ['ready to move', 'immediate']
+            : ['under construction', 'future date', 'new launch'],
+        },
+      );
+    }
+
     const minP = parseFloat(String(query.minPrice ?? ''));
     if (Number.isFinite(minP)) {
       qb.andWhere('CAST(p.price AS DECIMAL(12,2)) >= :fMinPrice', { fMinPrice: minP });

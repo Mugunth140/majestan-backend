@@ -144,4 +144,9 @@ export class PropertySearchQueryDto {
   @IsOptional()
   @IsIn(['New', 'Resale'])
   propertyCondition?: 'New' | 'Resale';
+
+  // Construction status for sale inventory (listing and project possession).
+  @IsOptional()
+  @IsIn(['ready_to_move', 'under_construction'])
+  possession?: 'ready_to_move' | 'under_construction';
 }

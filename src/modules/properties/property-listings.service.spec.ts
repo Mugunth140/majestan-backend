@@ -76,6 +76,37 @@ describe('Combined property and project listings', () => {
     expect(service.projectSearchQuery(query({ listingType: 'Rent', propertyCondition: 'Resale' })).getSql()).not.toContain('1 = 0');
   });
 
+  it.each(['ready_to_move', 'under_construction'])('validates the %s construction status through the query whitelist', async possession => {
+    const pipe = new ValidationPipe({ transform: true, whitelist: true });
+    await expect(pipe.transform({ possession }, { type: 'query', metatype: PropertySearchQueryDto }))
+      .resolves.toMatchObject({ possession });
+    await expect(pipe.transform({ possession: 'soon' }, { type: 'query', metatype: PropertySearchQueryDto })).rejects.toThrow();
+  });
+
+  it('filters individual sale listings by possession status, whatever its spelling', () => {
+    const [readySql, readyParams] = properties.databaseSearchQuery(query({ possession: 'ready_to_move' })).getQueryAndParameters();
+    expect(readySql).toContain("COALESCE(`details`.`possession_status`");
+    expect(readyParams).toEqual(expect.arrayContaining(['ready to move', 'immediate']));
+    expect(readyParams).not.toContain('under construction');
+    const [, buildingParams] = properties.databaseSearchQuery(query({ possession: 'under_construction' })).getQueryAndParameters();
+    expect(buildingParams).toEqual(expect.arrayContaining(['under construction', 'future date']));
+  });
+
+  it('filters projects by possession status, counting new launches as under construction', () => {
+    const [, readyParams] = service.projectSearchQuery(query({ possession: 'ready_to_move' })).getQueryAndParameters();
+    expect(readyParams).toEqual(expect.arrayContaining(['ready_to_move']));
+    const [sql, params] = service.projectSearchQuery(query({ possession: 'under_construction' })).getQueryAndParameters();
+    expect(sql).toContain('possession_status');
+    expect(params).toEqual(expect.arrayContaining(['under_construction', 'new_launch']));
+  });
+
+  it('does not apply construction status to rentals', () => {
+    const [sql] = properties.databaseSearchQuery(query({ listingType: 'Rent', possession: 'ready_to_move' })).getQueryAndParameters();
+    expect(sql).not.toContain("COALESCE(`details`.`possession_status`");
+    const [, projectParams] = service.projectSearchQuery(query({ listingType: 'Rent', possession: 'ready_to_move' })).getQueryAndParameters();
+    expect(projectParams).not.toContain('ready_to_move');
+  });
+
   it('shows Available, Sold and Rented properties but excludes Archived from public listing filters', () => {
     const [,params] = properties.databaseSearchQuery(query()).getQueryAndParameters();
     expect(params).toEqual(expect.arrayContaining(['available','sold','rented']));

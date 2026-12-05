@@ -55,6 +55,13 @@ export class PropertyListingsService {
     // Project inventory represents developer sales, never individual resale stock.
     if (query.listingType !== 'Rent' && query.propertyCondition === 'Resale')
       qb.andWhere('1 = 0');
+    // A new launch is still being built.
+    if (query.listingType !== 'Rent' && query.possession)
+      qb.andWhere('project.possessionStatus IN (:...projectPossession)', {
+        projectPossession: query.possession === 'ready_to_move'
+          ? ['ready_to_move']
+          : ['under_construction', 'new_launch'],
+      });
     if (query.propertyType)
       qb.andWhere('project.projectType = :selectedType', {
         selectedType: query.propertyType,
