@@ -261,3 +261,21 @@ describe('project cache freshness', () => {
     expect(revalidatePublicInventory).not.toHaveBeenCalled();
   });
 });
+
+describe('project list filters', () => {
+  it('matches the city exactly and the locality loosely', async () => {
+    const { service, projectRepository } = makeService();
+    const where: [string, any][] = [];
+    const qb: any = {
+      andWhere: jest.fn((sql: string, params: any) => { where.push([sql, params]); return qb; }),
+      orderBy: jest.fn(() => qb), skip: jest.fn(() => qb), take: jest.fn(() => qb),
+      getManyAndCount: jest.fn(async () => [[], 0]),
+    };
+    projectRepository.createQueryBuilder.mockReturnValue(qb);
+    await service.list(1, 20, undefined, undefined, undefined, { city: 'Coimbatore', locality: 'Saravanampatti' });
+    expect(where).toEqual([
+      ['LOWER(p.city) = LOWER(:city)', { city: 'Coimbatore' }],
+      ['(p.sublocation LIKE :loc OR p.address LIKE :loc OR p.city LIKE :loc)', { loc: '%Saravanampatti%' }],
+    ]);
+  });
+});

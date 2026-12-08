@@ -151,12 +151,14 @@ export class AdminProjectsService {
     search?: string,
     status?: string,
     projectType?: string,
-    extra?: { locality?: string; minPrice?: number; maxPrice?: number; bhk?: number[]; minUnits?: number },
+    extra?: { city?: string; locality?: string; minPrice?: number; maxPrice?: number; bhk?: number[]; minUnits?: number },
   ) {
     const qb = this.projectRepository.createQueryBuilder('p');
     if (search) qb.andWhere('(p.name LIKE :s OR p.builderName LIKE :s OR p.city LIKE :s)', { s: `%${search}%` });
     if (status) qb.andWhere('p.status = :status', { status });
     if (projectType) qb.andWhere('p.projectType = :projectType', { projectType });
+    // The city from the master list, matched exactly (a city named in a project's address doesn't count).
+    if (extra?.city) qb.andWhere('LOWER(p.city) = LOWER(:city)', { city: extra.city });
     if (extra?.locality) {
       qb.andWhere('(p.sublocation LIKE :loc OR p.address LIKE :loc OR p.city LIKE :loc)', { loc: `%${extra.locality}%` });
     }

@@ -18,6 +18,7 @@ export class AdminProjectsController {
     @Query('search') search?: string,
     @Query('status') status?: string,
     @Query('projectType') projectType?: string,
+    @Query('city') city?: string,
     @Query('locality') locality?: string,
     @Query('minPrice') minPrice?: string,
     @Query('maxPrice') maxPrice?: string,
@@ -38,6 +39,7 @@ export class AdminProjectsController {
       .map((s) => Number(s.trim()))
       .filter((n) => Number.isInteger(n) && n > 0);
     return this.adminProjectsService.list(Number(page), Number(limit), search, status, projectType, {
+      city: city?.trim() || undefined,
       locality: locality?.trim() || undefined,
       minPrice: toNum(minPrice),
       maxPrice: toNum(maxPrice),
