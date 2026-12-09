@@ -163,15 +163,24 @@ export class AdminPropertiesService {
 
     const [data, total] = await qb.getManyAndCount();
 
+    // NOTE: the list query joins pl/sl/c without selecting them, so
+    // p.propertyLocations is never populated — fetch each property's first
+    // location explicitly or localityName/cityName silently degrade to null.
+    // One query for the whole page, first by (property_id, location_id) as
+    // findOne picked it; a findOne per row cost two queries each.
+    const firstLocs = new Map<number, PropertyLocation>();
+    if (data.length > 0) {
+      const locs = await this.dataSource.getRepository(PropertyLocation).find({
+        where: { propertyId: In(data.map((p) => p.id)) },
+        relations: { sublocation: { city: true } },
+        order: { propertyId: 'ASC', locationId: 'ASC' },
+      });
+      for (const loc of locs) if (!firstLocs.has(loc.propertyId)) firstLocs.set(loc.propertyId, loc);
+    }
+
     const items = await Promise.all(data.map(async (p: any) => {
       const images = await p.propertyImages || [];
-      // NOTE: the list query joins pl/sl/c without selecting them, so
-      // p.propertyLocations is never populated — fetch the first location
-      // explicitly or localityName/cityName silently degrade to null.
-      const firstLoc = await this.dataSource.getRepository(PropertyLocation).findOne({
-        where: { propertyId: p.id },
-        relations: { sublocation: { city: true } },
-      });
+      const firstLoc = firstLocs.get(p.id);
       const sub = firstLoc?.sublocation ?? null;
       const city = sub?.city ?? null;
       return {
