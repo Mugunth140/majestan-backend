@@ -14,10 +14,10 @@ const RESALE_TYPES = [
 ];
 const BUY_TYPES = ['portion', 'farm_house'];
 
-const keys = (): string[] => [
-  ...RESALE_TYPES.map((t) => `template:listing:${t}:resale`),
-  ...BUY_TYPES.map((t) => `template:listing:${t}:buy`),
-];
+// down() removes only the resale keys: the :buy rows may predate this
+// migration (INSERT IGNORE) and carry admin edits.
+const resaleKeys = (): string[] =>
+  RESALE_TYPES.map((t) => `template:listing:${t}:resale`);
 
 export class ResaleListingTemplates1787200000000 implements MigrationInterface {
   async up(q: QueryRunner): Promise<void> {
@@ -62,7 +62,7 @@ export class ResaleListingTemplates1787200000000 implements MigrationInterface {
   async down(q: QueryRunner): Promise<void> {
     await q.query(
       `DELETE FROM seo_configs WHERE scope='template' AND config_key IN (?)`,
-      [keys()],
+      [resaleKeys()],
     );
   }
 }

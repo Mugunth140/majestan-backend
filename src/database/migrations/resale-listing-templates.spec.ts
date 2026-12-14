@@ -81,20 +81,17 @@ describe('ResaleListingTemplates1787200000000', () => {
     }
   });
 
-  it('down deletes exactly the twelve keys', async () => {
+  it('down deletes only the ten resale keys and no buy key', async () => {
     const { calls, q } = runner();
     await new ResaleListingTemplates1787200000000().down(q);
     expect(calls).toHaveLength(1);
     const [sql, args] = calls[0];
     expect(sql).toContain('DELETE FROM seo_configs');
     expect(sql).toContain("scope='template'");
-    expect(args[0]).toHaveLength(12);
+    expect(args[0]).toHaveLength(10);
+    expect(args[0].some((k: string) => k.endsWith(':buy'))).toBe(false);
     expect([...args[0]].sort()).toEqual(
-      [
-        ...RESALE_TYPES.map((t) => `template:listing:${t}:resale`),
-        'template:listing:portion:buy',
-        'template:listing:farm_house:buy',
-      ].sort(),
+      RESALE_TYPES.map((t) => `template:listing:${t}:resale`).sort(),
     );
   });
 });
