@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { exposeSeoFields } from './seo-fields';
+import { resaleConditionSql } from '../properties/resale-filters';
 
 export const PROPERTY_TYPES = [
   'apartment',
@@ -8,6 +9,7 @@ export const PROPERTY_TYPES = [
   'portion',
   'plot',
   'farmland',
+  'farm_house',
   'commercial',
   'industrial',
   'coworking',
@@ -19,6 +21,7 @@ export const TYPE_SLUGS: Record<string, string> = {
   portion: 'individual-portions',
   plot: 'plots',
   farmland: 'farmlands',
+  farm_house: 'farm-houses',
   commercial: 'commercial-spaces',
   industrial: 'industrial-spaces',
   coworking: 'coworking',
@@ -30,6 +33,7 @@ export const TYPE_LABELS: Record<string, string> = {
   portion: 'Individual Portions',
   plot: 'Plots',
   farmland: 'Farmlands',
+  farm_house: 'Farm Houses',
   commercial: 'Commercial Spaces',
   industrial: 'Industrial Spaces',
   coworking: 'Co-Working Spaces',
@@ -125,6 +129,8 @@ export function renderTemplate(
     .replace(/^\s+|\s+$/g, '');
 }
 export function intentWhere(intent: string) {
+  if (intent === 'resale')
+    return `p.listing_type='Sell' AND ${resaleConditionSql('p.property_condition', 'p.transaction_type')}`;
   return intent === 'rent' ? "p.listing_type='Rent'" : "p.listing_type='Sell'";
 }
 export function filterKey(row: any) {
@@ -158,6 +164,7 @@ export const SINGULAR_TYPES: Record<string, string> = {
   portion: 'Individual Portion',
   plot: 'Plot',
   farmland: 'Farmland',
+  farm_house: 'Farm House',
   commercial: 'Commercial Space',
   industrial: 'Industrial Space',
   coworking: 'Co-Working Space',

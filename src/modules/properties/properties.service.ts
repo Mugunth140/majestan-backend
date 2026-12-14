@@ -3,6 +3,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, SelectQueryBuilder } from 'typeorm';
 import { Property, PropertyType, PropertyStatus } from '../../database/entities/property.entity';
+import { findSizeStep, normalisedAreaSql, resaleConditionSql, sizeStepSql } from './resale-filters';
 import { PropertySearchQueryDto, PropertySortOption } from './dto/property-search.dto';
 
 /**
@@ -164,6 +165,33 @@ export class PropertiesService {
     return this.adminPropertiesService.create(propertyType, payload);
   }
 
+  /** Resale PSEO size step; a step that does not exist for the type is ignored. */
+  private applySizeStepFilter(qb: SelectQueryBuilder<Property>, query: PropertySearchQueryDto): void {
+    if (!query.propertyType || !query.sizeStep) return;
+    const type = normalizePropertyType(String(query.propertyType));
+    const step = findSizeStep(type, query.sizeStep);
+    if (!step) return;
+    const areaExpr = normalisedAreaSql(type === 'farmland' || type === 'plot' ? 'land' : 'built', {
+      plotArea: 'details.plotArea',
+      areaSqft: 'details.areaSqft',
+      superBuiltUp: 'details.superBuiltUpArea',
+      carpet: 'details.carpetArea',
+      areaUnit: 'details.areaUnit',
+      plotSizeCents: 'details.plotSizeCents',
+    });
+    const { sql, params } = sizeStepSql(step, areaExpr, 'details.bedrooms');
+    if (!sql) return;
+    // Convert `?` placeholders to unique named parameters.
+    const named: Record<string, number> = {};
+    let i = 0;
+    const namedSql = sql.replace(/\?/g, () => {
+      const key = `fSizeStep${i}`;
+      named[key] = params[i++];
+      return `:${key}`;
+    });
+    qb.andWhere(namedSql, named);
+  }
+
   /**
    * Applies the listing-UI filters (price/area ranges, bedrooms, facing,
    * furnishing, age) to any property query builder that already joins
@@ -174,10 +202,14 @@ export class PropertiesService {
     // CRM condition is authoritative; older imports may only carry transactionType.
     // "New" also covers listings that are still under construction.
     if (query.listingType !== 'Rent' && query.propertyCondition) {
-      qb.andWhere(
-        "LOWER(TRIM(REPLACE(COALESCE(NULLIF(TRIM(p.propertyCondition), ''), p.transactionType, ''), '_', ' '))) IN (:...conditions)",
-        { conditions: query.propertyCondition === 'New' ? ['new', 'under construction', 'new launch'] : ['resale'] },
-      );
+      if (query.propertyCondition === 'New') {
+        qb.andWhere(
+          "LOWER(TRIM(REPLACE(COALESCE(NULLIF(TRIM(p.propertyCondition), ''), p.transactionType, ''), '_', ' '))) IN (:...conditions)",
+          { conditions: ['new', 'under construction', 'new launch'] },
+        );
+      } else {
+        qb.andWhere(resaleConditionSql('p.propertyCondition', 'p.transactionType'));
+      }
     }
 
     // Possession status is free text across CRM, admin and owner posts
@@ -201,6 +233,7 @@ export class PropertiesService {
     if (Number.isFinite(maxP)) {
       qb.andWhere('CAST(p.price AS DECIMAL(12,2)) <= :fMaxPrice', { fMaxPrice: maxP });
     }
+    this.applySizeStepFilter(qb, query);
     const minA = parseFloat(String(query.minArea ?? ''));
     if (Number.isFinite(minA)) {
       qb.andWhere(`${AREA_EXPR} >= :fMinArea`, { fMinArea: minA });

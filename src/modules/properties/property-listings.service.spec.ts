@@ -59,9 +59,42 @@ describe('Combined property and project listings', () => {
     expect(newSql).toContain('`p`.`property_condition`');
     expect(newSql).toContain('`p`.`transaction_type`');
     expect(newParams).toEqual(expect.arrayContaining(['new', 'under construction', 'new launch']));
-    const [, resaleParams] = properties.databaseSearchQuery(query({ propertyCondition: 'Resale' })).getQueryAndParameters();
-    expect(resaleParams).toContain('resale');
+    const [resaleSql, resaleParams] = properties.databaseSearchQuery(query({ propertyCondition: 'Resale' })).getQueryAndParameters();
+    expect(resaleSql).toContain("LIKE 'resale%'");
     expect(resaleParams).not.toContain('new');
+  });
+
+  describe('sizeStep filter', () => {
+    const run = (o: object) => properties.databaseSearchQuery(query(o)).getQueryAndParameters();
+    it('applies acre bounds for farmland', () => {
+      const [sql, params] = run({ propertyType: 'farmland', sizeStep: '1-acre-to-2-acres' });
+      expect(sql).toContain('plot_area');
+      expect(params).toEqual(expect.arrayContaining([43560, 87120]));
+    });
+    it('applies bedrooms for BHK steps', () => {
+      const [sql, params] = run({ propertyType: 'apartment', sizeStep: '2-bhk' });
+      expect(sql).toContain('bedrooms');
+      expect(params).toContain(2);
+    });
+    it('applies the size step for an aliased property type', () => {
+      const [, params] = run({ propertyType: 'farm-house', sizeStep: '3-bhk' });
+      expect(params).toContain(3);
+    });
+    it('ignores a step that does not exist for the type', () => {
+      const [sql, params] = run({ propertyType: 'apartment', sizeStep: 'below-3-cents' });
+      const [baseSql, baseParams] = run({ propertyType: 'apartment' });
+      expect(sql).toBe(baseSql);
+      expect(params).toEqual(baseParams);
+    });
+    it('ignores a step with no property type', () => {
+      const [, params] = run({ sizeStep: '2-bhk' });
+      expect(params).not.toContain(2);
+    });
+    it('rejects malformed step values', async () => {
+      const pipe = new ValidationPipe({ transform: true, whitelist: true });
+      await expect(pipe.transform({ sizeStep: '2-bhk' }, { type: 'query', metatype: PropertySearchQueryDto })).resolves.toMatchObject({ sizeStep: '2-bhk' });
+      await expect(pipe.transform({ sizeStep: 'A;B' }, { type: 'query', metatype: PropertySearchQueryDto })).rejects.toThrow();
+    });
   });
 
   it('includes developer projects under New but excludes them from Resale', () => {

@@ -1,3 +1,4 @@
+jest.mock('../storage/storage.service', () => ({ StorageService: class {} }));
 import {
   displayName,
   pathValue,
@@ -6,7 +7,11 @@ import {
   renderTemplate,
   filterKey,
   priceLabel,
+  TYPE_SLUGS,
+  TYPE_LABELS,
+  SINGULAR_TYPES,
 } from './seo-utils';
+import { SeoEngineService } from './seo-engine.service';
 
 describe('SEO routing and intent boundaries', () => {
   it('formats project minimum prices in Indian units', () => {
@@ -87,5 +92,20 @@ describe('displayName', () => {
     ['', ''],
   ])('%s -> %s', (name, shown) => {
     expect(displayName(name)).toBe(shown);
+  });
+});
+
+describe('farm house type', () => {
+  it('has slug and labels', () => {
+    expect(TYPE_SLUGS.farm_house).toBe('farm-houses');
+    expect(TYPE_LABELS.farm_house).toBe('Farm Houses');
+    expect(SINGULAR_TYPES.farm_house).toBe('Farm House');
+  });
+
+  it('infers the farm_house rule from its listing path', async () => {
+    const query = jest.fn(async () => [{ id: 1, city_name: 'Coimbatore' }]);
+    const svc = new SeoEngineService({ query } as any);
+    const rule = await svc.inferRule('/farm-houses-for-sale-in-coimbatore');
+    expect(rule?.property_type).toBe('farm_house');
   });
 });
