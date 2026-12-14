@@ -84,6 +84,10 @@ describe('resale-filters', () => {
     expect(sql).toContain("NULLIF(TRIM(c), '')");
   });
 
+  it('trims the transaction type fallback too', () => {
+    expect(resaleConditionSql('c', 't')).toContain("TRIM(COALESCE(NULLIF(TRIM(c), ''), t))");
+  });
+
   it('normalises acres and cents to sq ft', () => {
     const land = normalisedAreaSql('land', cols);
     for (const f of ['43560', '435.6', '2400', '9']) expect(land).toContain(f);

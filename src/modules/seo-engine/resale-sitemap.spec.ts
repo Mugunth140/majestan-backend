@@ -66,6 +66,26 @@ describe('resale combinations', () => {
     expect(params).toEqual(expect.arrayContaining([43560, 87120, 1306.8, 1000]));
   });
 
+  it('runs the resale aggregate once per minute, across links and sitemap', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-14T00:00:00Z') });
+    try {
+      const { svc, query } = service();
+      const runs = () => query.mock.calls.filter(([sql]) => sql.includes('resale_step')).length;
+      await svc.resaleLinks({ type: 'apartment', city: 'coimbatore' });
+      await svc.resaleLinks({ type: 'farmland', city: 'coimbatore' });
+      await svc.resaleCombinations();
+      expect(runs()).toBe(1);
+      jest.advanceTimersByTime(61_000);
+      await svc.resaleCombinations();
+      expect(runs()).toBe(2);
+      await svc.removeRedirect(1);
+      await svc.resaleCombinations();
+      expect(runs()).toBe(3);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('lists size steps and localities with stock for a resale page', async () => {
     const links = await service().svc.resaleLinks({ type: 'apartment', city: 'coimbatore' });
     expect(links).toEqual({

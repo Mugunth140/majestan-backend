@@ -110,7 +110,7 @@ export function findSizeStep(propertyType: string, key: string): SizeStep | null
  * "Resale", "Resale Occupied", "Resale Tenant Occupied", "resale_..." etc.
  */
 export function resaleConditionSql(conditionCol: string, transactionCol: string): string {
-  return `LOWER(REPLACE(COALESCE(NULLIF(TRIM(${conditionCol}), ''), ${transactionCol}), '_', ' ')) LIKE 'resale%'`;
+  return `LOWER(REPLACE(TRIM(COALESCE(NULLIF(TRIM(${conditionCol}), ''), ${transactionCol})), '_', ' ')) LIKE 'resale%'`;
 }
 
 function unitFactorSql(unitCol: string): string {

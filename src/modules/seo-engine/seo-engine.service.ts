@@ -47,7 +47,6 @@ import {
   xml,
 } from './seo-utils';
 
-// Active listing grids use inventory status. Dates never expire public detail pages.
 /** Optional size prefix: any "N-bhk" plus every non-BHK resale size step key. */
 const INFER_RULE_PATTERN = new RegExp(
   `^(?:(\\d+-bhk|${[
@@ -74,6 +73,7 @@ export type ResaleLinks = {
   steps: { key: string; label: string; path: string; total: number }[];
   localities: { name: string; path: string; total: number }[];
 };
+// Active listing grids use inventory status. Dates never expire public detail pages.
 const LIVE_PROPERTY =
   "p.status IN ('available','sold','rented') AND p.approval_status='Approved'";
 /**
@@ -99,6 +99,8 @@ export class SeoEngineService {
     @Optional() private readonly storage?: StorageService,
   ) {}
   private routingCache?: { expires: number; value: any };
+  /** resaleCombinations() for 60 s: the public resale-links endpoint and sitemaps share it. */
+  private resaleCache?: { expires: number; value: ResaleCombination[] };
   private async one(
     sql: string,
     args: any[] = [],
@@ -503,6 +505,7 @@ export class SeoEngineService {
       this.persistConfig(m, key, body, actor),
     );
     this.routingCache = undefined;
+    this.resaleCache = undefined;
     await this.notifyIndexing(saved);
     return saved;
   }
@@ -893,6 +896,7 @@ export class SeoEngineService {
       return config;
     });
     this.routingCache = undefined;
+    this.resaleCache = undefined;
     await this.notifyIndexing(saved);
     return saved;
   }
@@ -907,6 +911,7 @@ export class SeoEngineService {
       row.seo_config_id,
     ]);
     this.routingCache = undefined;
+    this.resaleCache = undefined;
     return { removed: true };
   }
 
@@ -918,6 +923,7 @@ export class SeoEngineService {
   async saveRedirect(body: any, actor: number) {
     const saved = await this.db.transaction((m) => this.persistRedirect(m, body, actor));
     this.routingCache = undefined;
+    this.resaleCache = undefined;
     return saved;
   }
   private async persistRedirect(m: EntityManager, body: any, actor: number) {
@@ -977,6 +983,7 @@ export class SeoEngineService {
   async removeRedirect(id: number) {
     await this.db.query('DELETE FROM seo_redirects WHERE id=?', [id]);
     this.routingCache = undefined;
+    this.resaleCache = undefined;
     return { removed: true };
   }
 
@@ -2329,6 +2336,13 @@ export class SeoEngineService {
    * search grid's sizeStep filter, so counts match the page.
    */
   async resaleCombinations(): Promise<ResaleCombination[]> {
+    if (this.resaleCache && this.resaleCache.expires > Date.now()) return this.resaleCache.value;
+    const value = await this.queryResaleCombinations();
+    this.resaleCache = { expires: Date.now() + 60_000, value };
+    return value;
+  }
+
+  private async queryResaleCombinations(): Promise<ResaleCombination[]> {
     const params: number[] = [];
     const bucket = `(CASE ${RESALE_TYPES.filter((type) => sizeStepsFor(type).length)
       .map((type) => {

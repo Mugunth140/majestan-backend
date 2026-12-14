@@ -24,10 +24,10 @@ function runner() {
 }
 
 describe('ResaleListingTemplates1787200000000', () => {
-  it('seeds ten resale templates and two missing buy templates', async () => {
+  it('seeds ten resale templates and the missing buy and rent templates', async () => {
     const { calls, q } = runner();
     await new ResaleListingTemplates1787200000000().up(q);
-    expect(calls).toHaveLength(12);
+    expect(calls).toHaveLength(14);
     expect(calls.every(([sql]) => sql.includes('INSERT'))).toBe(true);
 
     const resale = calls.filter(([, a]) => a[0].endsWith(':resale'));
@@ -81,7 +81,33 @@ describe('ResaleListingTemplates1787200000000', () => {
     }
   });
 
-  it('down deletes only the ten resale keys and no buy key', async () => {
+  it('inserts only portion and farm_house rent keys, worded as sibling rent templates', async () => {
+    const { calls, q } = runner();
+    await new ResaleListingTemplates1787200000000().up(q);
+    const rent = calls.filter(([, a]) => a[0].endsWith(':rent'));
+    expect(rent.map(([, a]) => a[0]).sort()).toEqual([
+      'template:listing:farm_house:rent',
+      'template:listing:portion:rent',
+    ]);
+    for (const [sql, a] of rent) {
+      expect(sql).toContain('INSERT IGNORE');
+      expect(sql).not.toContain('ON DUPLICATE');
+      expect(a[1]).toBe(
+        '{Property_Type} for Rent in {Sub_Locality}, {City} | Majestan Realty',
+      );
+      expect(a[2]).toBe(
+        'Explore {Property_Type} for Rent in {Sub_Locality}, {City}. Compare current listings and prices with Majestan Realty.',
+      );
+      expect(a[3]).toBe('{Property_Type} for Rent in {Sub_Locality}, {City}');
+      expect(JSON.parse(a[4])).toEqual({
+        scope: 'listing',
+        property_type: a[0].split(':')[2],
+        intent: 'rent',
+      });
+    }
+  });
+
+  it('down deletes only the ten resale keys and no buy or rent key', async () => {
     const { calls, q } = runner();
     await new ResaleListingTemplates1787200000000().down(q);
     expect(calls).toHaveLength(1);
@@ -89,7 +115,7 @@ describe('ResaleListingTemplates1787200000000', () => {
     expect(sql).toContain('DELETE FROM seo_configs');
     expect(sql).toContain("scope='template'");
     expect(args[0]).toHaveLength(10);
-    expect(args[0].some((k: string) => k.endsWith(':buy'))).toBe(false);
+    expect(args[0].some((k: string) => k.endsWith(':buy') || k.endsWith(':rent'))).toBe(false);
     expect([...args[0]].sort()).toEqual(
       RESALE_TYPES.map((t) => `template:listing:${t}:resale`).sort(),
     );
