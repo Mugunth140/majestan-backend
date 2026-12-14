@@ -197,4 +197,16 @@ export class PublicSeoEngineController {
   @Get('routing') routing() {
     return this.seo.routing();
   }
+  @Get('resale-links') resaleLinks(
+    @Query('type') type?: unknown,
+    @Query('city') city?: unknown,
+    @Query('locality') locality?: unknown,
+  ) {
+    const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '');
+    return this.seo.resaleLinks({
+      type: text(type),
+      city: text(city),
+      locality: text(locality) || undefined,
+    });
+  }
 }

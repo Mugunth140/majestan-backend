@@ -60,6 +60,20 @@ const INFER_RULE_PATTERN = new RegExp(
     .sort((a, b) => b.length - a.length)
     .join('|')})-)?(.+?)-for-(sale|rent|resale)-in-(.+)$`,
 );
+export type ResaleCombination = {
+  path: string;
+  /** apiValue, or '' for all types ("properties"). */
+  type: string;
+  city: string;
+  locality: string | null;
+  step: string | null;
+  total: number;
+};
+export type ResaleLinks = {
+  total: number;
+  steps: { key: string; label: string; path: string; total: number }[];
+  localities: { name: string; path: string; total: number }[];
+};
 const LIVE_PROPERTY =
   "p.status IN ('available','sold','rented') AND p.approval_status='Approved'";
 /**
@@ -2309,6 +2323,85 @@ export class SeoEngineService {
     };
   }
 
+  /**
+   * Every resale listing page with stock: city and locality level, per type ("properties" = all
+   * types) and per size step. Size buckets use the same area expression and bounds as the
+   * search grid's sizeStep filter, so counts match the page.
+   */
+  async resaleCombinations(): Promise<ResaleCombination[]> {
+    const params: number[] = [];
+    const bucket = `(CASE ${RESALE_TYPES.filter((type) => sizeStepsFor(type).length)
+      .map((type) => {
+        const area = normalisedAreaSql(['farmland', 'plot'].includes(type) ? 'land' : 'built', {
+          plotArea: 'd.plot_area',
+          areaSqft: 'd.area_sqft',
+          superBuiltUp: 'd.super_built_up_area',
+          carpet: 'd.carpet_area',
+          areaUnit: 'd.area_unit',
+          plotSizeCents: 'd.plot_size_cents',
+        });
+        const whens = sizeStepsFor(type).map((step) => {
+          const size = sizeStepSql(step, area, 'd.bedrooms');
+          params.push(...size.params);
+          return `WHEN ${size.sql} THEN '${step.key}'`;
+        });
+        return `WHEN p.property_type='${type}' THEN (CASE ${whens.join(' ')} END)`;
+      })
+      .join(' ')} END)`;
+    const from = `FROM properties p JOIN cities ct ON LOWER(ct.city_name)=LOWER(p.city) AND ct.is_active=1
+        LEFT JOIN property_details d ON d.property_id=p.id`;
+    const where = `WHERE ${LIVE_PROPERTY} AND (${intentWhere('resale')}) AND p.property_type IN (${RESALE_TYPES.map((t) => `'${t}'`).join(',')})`;
+    // Locality pages only for active areas of the city, as inferRule resolves them.
+    const rows = await this.db.query(
+      `SELECT ct.city_name AS city,p.property_type,s.locality_name,${bucket} AS resale_step,COUNT(DISTINCT p.id) AS total
+        ${from} JOIN property_locations pl ON pl.property_id=p.id
+        JOIN sublocations s ON s.id=pl.location_id AND s.city_id=ct.id AND s.is_active=1
+        ${where} GROUP BY ct.id,p.property_type,s.id,resale_step
+        UNION ALL SELECT ct.city_name,p.property_type,NULL,${bucket} AS resale_step,COUNT(DISTINCT p.id) AS total
+        ${from} ${where} GROUP BY ct.id,p.property_type,resale_step`,
+      [...params, ...params],
+    );
+    const combos = new Map<string, ResaleCombination>();
+    const add = (type: string, city: string, locality: string | null, step: string | null, total: number) => {
+      const path = `/${step ? step + '-' : ''}${type ? TYPE_SLUGS[type] : 'properties'}-for-resale-in-${locality ? slug(locality) + '-' : ''}${slug(city)}`;
+      const found = combos.get(path);
+      if (found) found.total += total;
+      else combos.set(path, { path, type, city, locality, step, total });
+    };
+    for (const row of rows) {
+      const total = Number(row.total);
+      if (!RESALE_TYPES.includes(row.property_type) || !(total >= 1)) continue;
+      const locality = row.locality_name ? localityLabel(row.locality_name, row.city) : null;
+      const step = row.resale_step && findSizeStep(row.property_type, row.resale_step) ? row.resale_step : null;
+      add(row.property_type, row.city, locality, null, total);
+      add('', row.city, locality, null, total);
+      if (step) add(row.property_type, row.city, locality, step, total);
+    }
+    return [...combos.values()].filter((c) => c.total >= MIN_INDEXABLE_LISTINGS);
+  }
+
+  /** Sibling size steps and localities with resale stock, for links on resale pages. */
+  async resaleLinks(q: { type: string; city: string; locality?: string }): Promise<ResaleLinks> {
+    const type = String(q.type ?? '').trim();
+    const city = slug(String(q.city ?? '').slice(0, 100));
+    const locality = slug(String(q.locality ?? '').slice(0, 100));
+    const empty: ResaleLinks = { total: 0, steps: [], localities: [] };
+    if ((type && !RESALE_TYPES.includes(type)) || !city) return empty;
+    const combos = (await this.resaleCombinations()).filter(
+      (c) => c.type === type && slug(c.city) === city,
+    );
+    const here = combos.filter((c) => (c.locality ? slug(c.locality) : '') === locality);
+    const steps = sizeStepsFor(type).flatMap((step) => {
+      const c = here.find((x) => x.step === step.key);
+      return c ? [{ key: step.key, label: step.label, path: c.path, total: c.total }] : [];
+    });
+    const localities = combos
+      .filter((c) => c.locality && !c.step && slug(c.locality) !== locality)
+      .sort((a, b) => b.total - a.total || (a.locality as string).localeCompare(b.locality as string))
+      .map((c) => ({ name: displayName(c.locality as string), path: c.path, total: c.total }));
+    return { total: here.find((c) => !c.step)?.total ?? 0, steps, localities };
+  }
+
   async sitemapEntries(group: string) {
     let entries: any[] = [];
     if (group === 'projects')
@@ -2358,7 +2451,8 @@ export class SeoEngineService {
         );
       // Explicit rules can override an automatic page; resolve those below. A page can have both
       // properties and projects, so list it once.
-      for (const path of new Set<string>(automatic))
+      const resale = (await this.resaleCombinations()).map((c) => c.path);
+      for (const path of new Set<string>([...automatic, ...resale]))
         if (!paths.has(path)) entries.push({ path });
       for (const path of paths) {
         const seo = await this.resolve(path);
