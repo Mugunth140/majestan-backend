@@ -6,6 +6,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
   Min,
@@ -120,6 +121,11 @@ export class PropertySearchQueryDto {
   @IsString()
   @MaxLength(32)
   maxPrice?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z0-9-]{1,40}$/)
+  sizeStep?: string;
 
   @IsOptional()
   @IsString()
