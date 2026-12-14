@@ -10,6 +10,13 @@ import {
 import { DataSource, EntityManager } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
 import {
+  findSizeStep,
+  normalisedAreaSql,
+  RESALE_TYPES,
+  sizeStepsFor,
+  sizeStepSql,
+} from '../properties/resale-filters';
+import {
   normalizeSeoInput,
   validateSeoFields,
   entityFields,
@@ -41,6 +48,18 @@ import {
 } from './seo-utils';
 
 // Active listing grids use inventory status. Dates never expire public detail pages.
+/** Optional size prefix: any "N-bhk" plus every non-BHK resale size step key. */
+const INFER_RULE_PATTERN = new RegExp(
+  `^(?:(\\d+-bhk|${[
+    ...new Set(
+      RESALE_TYPES.flatMap((t) => sizeStepsFor(t))
+        .filter((s) => s.kind !== 'bhk')
+        .map((s) => s.key),
+    ),
+  ]
+    .sort((a, b) => b.length - a.length)
+    .join('|')})-)?(.+?)-for-(sale|rent|resale)-in-(.+)$`,
+);
 const LIVE_PROPERTY =
   "p.status IN ('available','sold','rented') AND p.approval_status='Approved'";
 /**
@@ -1004,14 +1023,19 @@ export class SeoEngineService {
   }
 
   async inferRule(path: string) {
-    const match = path
-      .slice(1)
-      .match(/^(?:(\d+)-bhk-)?(.+?)-for-(sale|rent)-in-(.+)$/);
+    const match = path.slice(1).match(INFER_RULE_PATTERN);
     if (!match) return null;
     const type = match[2] === 'properties' ? '' : Object.entries(TYPE_SLUGS).find(
       ([, value]) => value === match[2],
     )?.[0];
     if (type === undefined) return null;
+    const resale = match[3] === 'resale';
+    if (resale && type && !RESALE_TYPES.includes(type)) return null;
+    // Resale takes any size step of its type; sale/rent keep the plain "N-bhk" prefix.
+    const sizeStep = resale && match[1] ? findSizeStep(type, match[1]) : null;
+    if (resale && match[1] && !sizeStep) return null;
+    const bhk = !resale && match[1] ? match[1].match(/^(\d+)-bhk$/) : null;
+    if (!resale && match[1] && !bhk) return null;
     const cities = await this.db.query(
       'SELECT id,city_name FROM cities WHERE is_active=1',
     );
@@ -1039,13 +1063,14 @@ export class SeoEngineService {
     if (locSlug && !sub) return null;
     return {
       inventory_kind: 'property',
-      transaction_intent: match[3] === 'rent' ? 'rent' : 'buy',
+      transaction_intent: resale ? 'resale' : match[3] === 'rent' ? 'rent' : 'buy',
       property_type: type || null,
       city_id: city.id,
       city_name: city.city_name,
       sublocation_id: sub?.id || null,
       locality_name: sub ? localityLabel(sub.locality_name, city.city_name) : null,
-      bedrooms: match[1] ? Number(match[1]) : null,
+      bedrooms: bhk ? Number(bhk[1]) : sizeStep?.bedrooms ?? null,
+      size_step: sizeStep,
       minimum_active_listings: MIN_INDEXABLE_LISTINGS,
       thin_content_guard_enabled: true,
       pinned_indexable: false,
@@ -1060,7 +1085,12 @@ export class SeoEngineService {
    */
   async activeListingCount(rule: any, data: any): Promise<number> {
     const total = Number(data?.stats?.total ?? 0);
-    if (total >= rule.minimum_active_listings || rule.inventory_kind === 'project')
+    // Resale pages never show projects.
+    if (
+      total >= rule.minimum_active_listings ||
+      rule.inventory_kind === 'project' ||
+      rule.transaction_intent === 'resale'
+    )
       return total;
     const projects = await this.matchingInventory({
       ...rule,
@@ -1120,6 +1150,22 @@ export class SeoEngineService {
           Number(rule.bedrooms) === 4 ? 'd.bedrooms>=?' : 'd.bedrooms=?',
         );
         args.push(rule.bedrooms);
+      }
+      if (rule.size_step && rule.size_step.kind !== 'bhk') {
+        const area = normalisedAreaSql(
+          ['farmland', 'plot'].includes(rule.property_type) ? 'land' : 'built',
+          {
+            plotArea: 'd.plot_area',
+            areaSqft: 'd.area_sqft',
+            superBuiltUp: 'd.super_built_up_area',
+            carpet: 'd.carpet_area',
+            areaUnit: 'd.area_unit',
+            plotSizeCents: 'd.plot_size_cents',
+          },
+        );
+        const size = sizeStepSql(rule.size_step, area, 'd.bedrooms');
+        where.push(`(${size.sql})`);
+        args.push(...size.params);
       }
       sql = `SELECT p.id,p.title,TRIM(LEADING '/' FROM COALESCE(c.public_path,p.slug)) AS slug,p.property_type AS type,p.price,p.price AS max_price,d.area_sqft,p.updated_at,
         (SELECT i.image_url FROM property_images i WHERE i.property_id=p.id ORDER BY i.is_primary DESC,i.id LIMIT 1) AS image_url
@@ -1447,7 +1493,13 @@ export class SeoEngineService {
           ? SINGULAR_TYPES[type] || 'Property'
           : TYPE_LABELS[type] || 'Properties',
       Project_Type: TYPE_LABELS[type] || 'Properties',
-      Transaction_Type: intent === 'rent' ? 'Rent' : 'Sale',
+      Transaction_Type:
+        intent === 'resale' ? 'Resale' : intent === 'rent' ? 'Rent' : 'Sale',
+      Size:
+        scope !== 'listing'
+          ? ''
+          : rule?.size_step?.label ??
+            (rule?.bedrooms ? `${Number(rule.bedrooms)} BHK` : ''),
       Sub_Locality: locality || city,
       City: city,
       Location: locality ? `${locality}, ${city}` : city,
@@ -1654,7 +1706,8 @@ export class SeoEngineService {
         // Property listing pages also show matching projects, so count both
         // or the FAQ contradicts the grid it sits under.
         const listed =
-          rule.inventory_kind === 'project'
+          rule.inventory_kind === 'project' ||
+          rule.transaction_intent === 'resale'
             ? Number(data.stats.total)
             : Number(data.stats.total) +
               (

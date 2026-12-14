@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { exposeSeoFields } from './seo-fields';
+import { resaleConditionSql } from '../properties/resale-filters';
 
 export const PROPERTY_TYPES = [
   'apartment',
@@ -128,6 +129,8 @@ export function renderTemplate(
     .replace(/^\s+|\s+$/g, '');
 }
 export function intentWhere(intent: string) {
+  if (intent === 'resale')
+    return `p.listing_type='Sell' AND ${resaleConditionSql('p.property_condition', 'p.transaction_type')}`;
   return intent === 'rent' ? "p.listing_type='Rent'" : "p.listing_type='Sell'";
 }
 export function filterKey(row: any) {
