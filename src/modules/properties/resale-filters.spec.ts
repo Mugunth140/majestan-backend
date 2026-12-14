@@ -89,6 +89,8 @@ describe('resale-filters', () => {
     for (const f of ['43560', '435.6', '2400', '9']) expect(land).toContain(f);
     expect(land).toContain('d.area_unit');
     expect(land).toMatch(/NULLIF\(d\.plot_size_cents, 0\) \* 435\.6/);
+    // area_sqft is already sq ft: bare fallback, no unit factor
+    expect(land).toMatch(/NULLIF\(d\.area_sqft, 0\)\)$/);
     const built = normalisedAreaSql('built', cols);
     const i = (s: string) => built.indexOf(s);
     expect(i('d.super_built_up_area')).toBeGreaterThanOrEqual(0);

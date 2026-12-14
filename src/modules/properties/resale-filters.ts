@@ -141,7 +141,7 @@ export function normalisedAreaSql(
     return (
       `COALESCE(NULLIF(${d.plotArea}, 0) * ${f}, ` +
       `NULLIF(${d.plotSizeCents}, 0) * ${SQFT_PER_CENT}, ` +
-      `NULLIF(${d.areaSqft}, 0) * ${f})`
+      `NULLIF(${d.areaSqft}, 0))`
     );
   }
   return (
