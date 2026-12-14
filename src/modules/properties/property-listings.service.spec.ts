@@ -76,6 +76,10 @@ describe('Combined property and project listings', () => {
       expect(sql).toContain('bedrooms');
       expect(params).toContain(2);
     });
+    it('applies the size step for an aliased property type', () => {
+      const [, params] = run({ propertyType: 'farm-house', sizeStep: '3-bhk' });
+      expect(params).toContain(3);
+    });
     it('ignores a step that does not exist for the type', () => {
       const [sql, params] = run({ propertyType: 'apartment', sizeStep: 'below-3-cents' });
       const [baseSql, baseParams] = run({ propertyType: 'apartment' });

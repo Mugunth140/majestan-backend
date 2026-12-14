@@ -165,16 +165,10 @@ export class PropertiesService {
     return this.adminPropertiesService.create(propertyType, payload);
   }
 
-  /**
-   * Applies the listing-UI filters (price/area ranges, bedrooms, facing,
-   * furnishing, age) to any property query builder that already joins
-   * `propertyDetails` as `details`. Shared by the DB and Meilisearch paths
-   * so both honor the same filters.
-   */
   /** Resale PSEO size step; a step that does not exist for the type is ignored. */
   private applySizeStepFilter(qb: SelectQueryBuilder<Property>, query: PropertySearchQueryDto): void {
     if (!query.propertyType || !query.sizeStep) return;
-    const type = String(query.propertyType);
+    const type = normalizePropertyType(String(query.propertyType));
     const step = findSizeStep(type, query.sizeStep);
     if (!step) return;
     const areaExpr = normalisedAreaSql(type === 'farmland' || type === 'plot' ? 'land' : 'built', {
@@ -198,6 +192,12 @@ export class PropertiesService {
     qb.andWhere(namedSql, named);
   }
 
+  /**
+   * Applies the listing-UI filters (price/area ranges, bedrooms, facing,
+   * furnishing, age) to any property query builder that already joins
+   * `propertyDetails` as `details`. Shared by the DB and Meilisearch paths
+   * so both honor the same filters.
+   */
   private applyListingFilters(qb: SelectQueryBuilder<Property>, query: PropertySearchQueryDto): void {
     // CRM condition is authoritative; older imports may only carry transactionType.
     // "New" also covers listings that are still under construction.
