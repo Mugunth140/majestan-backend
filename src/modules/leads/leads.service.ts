@@ -24,6 +24,21 @@ import {
 const VISIT_DATE_FORMAT = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
+ * Mirrors the site's inventoryAvailability(): a listing is on the market only
+ * while its status is 'available' (properties) or 'published' (projects).
+ * Off-market listings keep taking enquiries, as requests for alternatives,
+ * but never site visits.
+ */
+function isOffMarket(status: string | null | undefined): boolean {
+  const value = String(status ?? '')
+    .trim()
+    .toLowerCase();
+  return value !== '' && value !== 'available' && value !== 'published';
+}
+const OFF_MARKET_VISIT_ERROR =
+  'This listing is no longer active, so site visits are closed';
+
+/**
  * CRM lead source for each general-enquiry form, keyed by the `source` the
  * site frontend sends. Staff see this label on the lead, so it names the page
  * the visitor filled the form on.
@@ -261,15 +276,21 @@ export class LeadsService {
       .addSelect('p.property_code', 'propertyCode')
       .addSelect('p.slug', 'slug')
       .addSelect('p.property_type', 'propertyType')
+      .addSelect('p.status', 'status')
       .where('p.id = :id', { id: payload.propertyId })
       .getRawOne<{
         id: number;
         propertyCode: string | null;
         slug: string | null;
         propertyType: string | null;
+        status?: string | null;
       }>();
     if (!propertyRow) {
       throw new BadRequestException('Property not found');
+    }
+    const offMarket = isOffMarket(propertyRow.status);
+    if (offMarket && payload.intent === 'site_visit') {
+      throw new BadRequestException(OFF_MARKET_VISIT_ERROR);
     }
 
     const contextLine =
@@ -360,7 +381,11 @@ export class LeadsService {
         propertyId: propertyRow.id,
         propertyCode: propertyRow.propertyCode ?? undefined,
         propertySlug: propertyRow.slug ?? undefined,
-        preferences: { pageUrl: undefined, source: 'property_page' },
+        preferences: {
+          pageUrl: undefined,
+          source: 'property_page',
+          ...(offMarket ? { wantsAlternatives: true } : {}),
+        },
       })
       .catch(() => undefined);
 
@@ -405,15 +430,21 @@ export class LeadsService {
       .addSelect('p.project_code', 'projectCode')
       .addSelect('p.slug', 'slug')
       .addSelect('p.project_type', 'projectType')
+      .addSelect('p.status', 'status')
       .where('p.id = :id', { id: payload.projectId })
       .getRawOne<{
         id: number;
         projectCode: string | null;
         slug: string | null;
         projectType: string | null;
+        status?: string | null;
       }>();
     if (!projectRow) {
       throw new NotFoundException('Project not found');
+    }
+    const offMarket = isOffMarket(projectRow.status);
+    if (offMarket && payload.intent === 'site_visit') {
+      throw new BadRequestException(OFF_MARKET_VISIT_ERROR);
     }
 
     const contextLine =
@@ -502,7 +533,11 @@ export class LeadsService {
         projectId: projectRow.id,
         projectCode: projectRow.projectCode ?? undefined,
         projectSlug: projectRow.slug ?? undefined,
-        preferences: { pageUrl: undefined, source: 'project_page' },
+        preferences: {
+          pageUrl: undefined,
+          source: 'project_page',
+          ...(offMarket ? { wantsAlternatives: true } : {}),
+        },
       })
       .catch(() => undefined);
 

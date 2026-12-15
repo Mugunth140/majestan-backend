@@ -188,4 +188,72 @@ describe('project accepted-submission identity',()=>{
   await service.createProjectEnquiry(payload,42);repository.findOne.mockResolvedValue({...queries[0],id:78});qb.execute.mockRejectedValue({code:'ER_DUP_ENTRY'});
   await expect(service.createProjectEnquiry({...payload,message:'Different enquiry'},42)).rejects.toThrow('Submission ID conflicts');
  });
+
+  describe('off-market project', () => {
+    it('refuses a site visit and inserts nothing', async () => {
+      const { service, queries, crmForwarding } = makeService({
+        projectRow: { ...RESOLVED_ROW, status: 'booked' },
+      });
+      await expect(
+        service.createProjectEnquiry(
+          {
+            ...ENQUIRY,
+            intent: 'site_visit',
+            visitDate: VALID_VISIT_DATE,
+            visitSlot: '11:00',
+          },
+          42,
+        ),
+      ).rejects.toThrow('no longer active');
+      expect(queries).toHaveLength(0);
+      expect(crmForwarding.forwardEnquiry).not.toHaveBeenCalled();
+    });
+
+    it('keeps the listing on the lead and flags the CRM forward as wanting alternatives', async () => {
+      const { service, queries, crmForwarding } = makeService({
+        projectRow: { ...RESOLVED_ROW, status: 'booked' },
+      });
+      await service.createProjectEnquiry(
+        {
+          ...ENQUIRY,
+          message:
+            'Listing no longer active: visitor wants similar available options.',
+        },
+        42,
+      );
+      expect(queries[0]).toEqual(
+        expect.objectContaining({
+          projectId: RESOLVED_ID,
+          message: expect.stringContaining(
+            'visitor wants similar available options',
+          ),
+        }),
+      );
+      expect(crmForwarding.forwardEnquiry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          projectId: RESOLVED_ID,
+          intent: 'enquiry',
+          preferences: expect.objectContaining({ wantsAlternatives: true }),
+        }),
+      );
+    });
+
+    it('leaves an on-market project forward unflagged and open to visits', async () => {
+      const { service, crmForwarding } = makeService({
+        projectRow: { ...RESOLVED_ROW, status: 'published' },
+      });
+      await service.createProjectEnquiry(
+        {
+          ...ENQUIRY,
+          intent: 'site_visit',
+          visitDate: VALID_VISIT_DATE,
+          visitSlot: '11:00',
+        },
+        42,
+      );
+      expect(
+        crmForwarding.forwardEnquiry.mock.calls[0][0].preferences,
+      ).not.toHaveProperty('wantsAlternatives');
+    });
+  });
 });

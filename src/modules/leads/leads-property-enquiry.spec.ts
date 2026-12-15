@@ -185,4 +185,72 @@ describe('property accepted-submission identity',()=>{
   await service.createPropertyEnquiry(payload,42);repository.findOne.mockResolvedValue({...queries[0],id:77});qb.execute.mockRejectedValue({code:'ER_DUP_ENTRY'});
   await expect(service.createPropertyEnquiry({...payload,message:'Different enquiry'},42)).rejects.toThrow('Submission ID conflicts');
  });
+
+  describe('off-market property', () => {
+    it('refuses a site visit and inserts nothing', async () => {
+      const { service, queries, crmForwarding } = makeService({
+        propertyRow: { ...RESOLVED_ROW, status: 'sold' },
+      });
+      await expect(
+        service.createPropertyEnquiry(
+          {
+            ...ENQUIRY,
+            intent: 'site_visit',
+            visitDate: VALID_VISIT_DATE,
+            visitSlot: '11:00',
+          },
+          42,
+        ),
+      ).rejects.toThrow('no longer active');
+      expect(queries).toHaveLength(0);
+      expect(crmForwarding.forwardEnquiry).not.toHaveBeenCalled();
+    });
+
+    it('keeps the listing on the lead and flags the CRM forward as wanting alternatives', async () => {
+      const { service, queries, crmForwarding } = makeService({
+        propertyRow: { ...RESOLVED_ROW, status: 'sold' },
+      });
+      await service.createPropertyEnquiry(
+        {
+          ...ENQUIRY,
+          message:
+            'Listing no longer active: visitor wants similar available options.',
+        },
+        42,
+      );
+      expect(queries[0]).toEqual(
+        expect.objectContaining({
+          propertyId: RESOLVED_ID,
+          message: expect.stringContaining(
+            'visitor wants similar available options',
+          ),
+        }),
+      );
+      expect(crmForwarding.forwardEnquiry).toHaveBeenCalledWith(
+        expect.objectContaining({
+          propertyId: RESOLVED_ID,
+          intent: 'enquiry',
+          preferences: expect.objectContaining({ wantsAlternatives: true }),
+        }),
+      );
+    });
+
+    it('leaves an on-market property forward unflagged and open to visits', async () => {
+      const { service, crmForwarding } = makeService({
+        propertyRow: { ...RESOLVED_ROW, status: 'available' },
+      });
+      await service.createPropertyEnquiry(
+        {
+          ...ENQUIRY,
+          intent: 'site_visit',
+          visitDate: VALID_VISIT_DATE,
+          visitSlot: '11:00',
+        },
+        42,
+      );
+      expect(
+        crmForwarding.forwardEnquiry.mock.calls[0][0].preferences,
+      ).not.toHaveProperty('wantsAlternatives');
+    });
+  });
 });
