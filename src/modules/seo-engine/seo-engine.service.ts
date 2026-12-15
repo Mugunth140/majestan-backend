@@ -33,6 +33,8 @@ import {
 import {
   filterKey,
   hydrate,
+  urlOnlyConfig,
+  AUTO_ONLY_PROPERTY,
   intentWhere,
   json,
   pathValue,
@@ -179,8 +181,13 @@ export class SeoEngineService {
         );
       args.push(query.locality);
     }
-    if (query.seo === 'custom') conditions.push('c.id IS NOT NULL');
-    if (query.seo === 'auto') conditions.push('c.id IS NULL');
+    // Rent listings are always automatic, even with a stored config (URL only).
+    const custom =
+      scope === 'property'
+        ? `(c.id IS NOT NULL AND NOT ${AUTO_ONLY_PROPERTY})`
+        : 'c.id IS NOT NULL';
+    if (query.seo === 'custom') conditions.push(custom);
+    if (query.seo === 'auto') conditions.push(`NOT ${custom}`);
     const join = `FROM ${scope === 'project' ? 'projects' : 'properties'} p LEFT JOIN seo_configs c ON c.${scope}_id=p.id`;
     const where = conditions.join(' AND ');
     const [count, items] = await Promise.all([
@@ -190,7 +197,7 @@ export class SeoEngineService {
         p.${scope === 'project' ? 'project_type' : 'property_type'} AS type,
         ${scope === 'project' ? `p.canonical_slug,p.builder_name,p.possession_status,p.sublocation,(SELECT MIN(u.price) FROM project_units u WHERE u.project_id=p.id AND (u.status='available' OR p.status='booked') AND u.price>0) AS min_price,(SELECT MAX(u.price) FROM project_units u WHERE u.project_id=p.id AND (u.status='available' OR p.status='booked') AND u.price>0) AS max_price,(SELECT GROUP_CONCAT(DISTINCT u.bedrooms ORDER BY u.bedrooms SEPARATOR ', ') FROM project_units u WHERE u.project_id=p.id AND u.bedrooms>0) AS configurations` : 'p.slug AS canonical_slug,p.listing_type,p.property_condition,p.price'},
         ${scope === 'project' ? 'p.cover_image_url' : '(SELECT i.image_url FROM property_images i WHERE i.property_id=p.id ORDER BY i.is_primary DESC,i.id LIMIT 1)'} AS thumbnail_url,
-        c.id AS seo_id,c.updated_at AS seo_updated_at ${join} WHERE ${where} ORDER BY p.id DESC LIMIT ? OFFSET ?`,
+        CASE WHEN ${custom} THEN c.id END AS seo_id,c.updated_at AS seo_updated_at${scope === 'property' ? `,${AUTO_ONLY_PROPERTY} AS seo_auto_only` : ''} ${join} WHERE ${where} ORDER BY p.id DESC LIMIT ? OFFSET ?`,
         [...args, limit, (page - 1) * limit],
       ),
     ]);
@@ -1509,6 +1516,8 @@ export class SeoEngineService {
         locality = extra.locality_name || '';
       } else locality = target.sublocation || '';
     }
+    if (scope === 'property' && intent === 'rent')
+      config = urlOnlyConfig(config);
     const defaults =
       scope === 'project' && target
         ? await this.one(

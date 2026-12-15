@@ -106,6 +106,31 @@ export function json<T>(value: unknown, fallback: T): T {
   }
   return value as T;
 }
+// Rent listings are fully automatic: a stored config only keeps the public
+// URL. Hand-written text stays in the table but is never served.
+export function urlOnlyConfig(config: any) {
+  if (!config) return config;
+  const autoRedirect = config.settings?.auto_redirect;
+  return {
+    id: config.id,
+    config_key: config.config_key,
+    scope: config.scope,
+    property_id: config.property_id,
+    project_id: config.project_id,
+    public_path: config.public_path,
+    revision: config.revision,
+    robots_index: config.robots_index,
+    robots_follow: config.robots_follow,
+    highlights: [],
+    faqs: [],
+    schema_overrides: {},
+    image_alt_overrides: {},
+    section_seo: {},
+    settings: autoRedirect === undefined ? {} : { auto_redirect: autoRedirect },
+  };
+}
+// SQL: listings whose stored SEO is ignored (see urlOnlyConfig).
+export const AUTO_ONLY_PROPERTY = "p.listing_type='Rent'";
 export function hydrate(row: any) {
   if (!row) return null;
   for (const key of [

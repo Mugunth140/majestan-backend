@@ -10,6 +10,7 @@ import {
   TYPE_SLUGS,
   TYPE_LABELS,
   SINGULAR_TYPES,
+  urlOnlyConfig,
 } from './seo-utils';
 import { SeoEngineService } from './seo-engine.service';
 
@@ -107,5 +108,41 @@ describe('farm house type', () => {
     const svc = new SeoEngineService({ query } as any);
     const rule = await svc.inferRule('/farm-houses-for-sale-in-coimbatore');
     expect(rule?.property_type).toBe('farm_house');
+  });
+});
+
+describe('urlOnlyConfig', () => {
+  it('keeps the public URL and drops hand-written SEO', () => {
+    const config = {
+      id: 7,
+      config_key: 'property:12',
+      scope: 'property',
+      property_id: 12,
+      public_path: '/2-bhk-apartment-for-rent-in-peelamedu-coimbatore-abc',
+      meta_title: 'Owner name flat',
+      meta_description: 'x',
+      h1: 'Owner name',
+      canonical_type: 'custom',
+      canonical_url: 'https://example.com',
+      robots_index: 1,
+      robots_follow: 1,
+      faqs: [{ question: 'q', answer: 'a' }],
+      highlights: ['h'],
+      section_seo: { photos: { meta_title: 't' } },
+      settings: {
+        auto_redirect: false,
+        intro_content: 'i',
+        nearby_landmarks: [],
+      },
+    };
+    const out = urlOnlyConfig(config);
+    expect(out.public_path).toBe(config.public_path);
+    expect(out.meta_title).toBeUndefined();
+    expect(out.h1).toBeUndefined();
+    expect(out.canonical_type).toBeUndefined();
+    expect(out.faqs).toEqual([]);
+    expect(out.section_seo).toEqual({});
+    expect(out.settings).toEqual({ auto_redirect: false });
+    expect(urlOnlyConfig(null)).toBeNull();
   });
 });
