@@ -40,6 +40,7 @@ import { CreatePropertyDto } from './dto/create-property.dto';
 import { AdminPropertyQueryDto } from './dto/admin-property-query.dto';
 
 import { generateSeoSlug, normalizeSeoSlug, getPropertyTypeCode, enforceSlugSuffix } from '../../properties/utils/property-slug.util';
+import { buildRentSlug } from '../../properties/utils/rent-slug.util';
 
 function toSlug(value: string): string {
   return value.trim().toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -689,6 +690,34 @@ export class AdminPropertiesService {
           payload.documents,
           payload.source === 'owner-post' ? ownerTempKeys : undefined,
         );
+      }
+
+      // Rent listings get the rent URL pattern (type, BHK, locality, road, city,
+      // area) instead of the title, which is often the owner's name. Set once
+      // at creation; later edits keep the URL stable.
+      if (!payload.slug && savedProperty.listingType === 'Rent') {
+        const d = payload.details;
+        savedProperty.slug = buildRentSlug({
+          id: savedProperty.id,
+          slug: savedProperty.slug,
+          propertyType: savedProperty.propertyType,
+          bedrooms: d?.bedrooms,
+          areaSqft:
+            d?.buildUpArea ||
+            d?.areaSqft ||
+            d?.carpetArea ||
+            d?.superBuiltUpArea,
+          areaUnit: d?.areaUnit || 'Sq Ft',
+          propertyUse: d?.propertyUse,
+          projectName: savedProperty.projectName,
+          ownerName: savedProperty.ownerName,
+          locality: selectedLocation?.sublocation?.localityName,
+          roadName: savedProperty.roadName,
+          city: savedProperty.city,
+        });
+        await queryRunner.manager.update(Property, savedProperty.id, {
+          slug: savedProperty.slug,
+        });
       }
 
       await queryRunner.commitTransaction();

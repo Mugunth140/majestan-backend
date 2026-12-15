@@ -8,6 +8,10 @@ import {
   Optional,
 } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
+import {
+  buildRentSlug,
+  rentDisplayName,
+} from '../properties/utils/rent-slug.util';
 import { StorageService } from '../storage/storage.service';
 import {
   findSizeStep,
@@ -508,6 +512,103 @@ export class SeoEngineService {
     this.resaleCache = undefined;
     await this.notifyIndexing(saved);
     return saved;
+  }
+
+  /**
+   * Every approved rent listing with its current public URL and the URL the
+   * rent pattern gives it (see buildRentSlug). Read-only: the dry run.
+   */
+  async rentPathPlan() {
+    const rows: any[] = await this.db.query(
+      `SELECT p.id,p.slug,p.property_type,p.project_name,p.owner_name,p.road_name,p.city,
+        d.bedrooms,d.area_unit,d.property_use,
+        COALESCE(NULLIF(d.built_up_area,0),NULLIF(d.area_sqft,0),NULLIF(d.carpet_area,0),NULLIF(d.super_built_up_area,0)) AS area,
+        (SELECT s.locality_name FROM property_locations pl JOIN sublocations s ON s.id=pl.location_id
+          WHERE pl.property_id=p.id ORDER BY pl.created_at LIMIT 1) AS locality,
+        c.config_key,c.public_path,c.revision
+      FROM properties p
+      LEFT JOIN property_details d ON d.property_id=p.id
+      LEFT JOIN seo_configs c ON c.property_id=p.id
+      WHERE p.listing_type='Rent' AND p.approval_status='Approved' AND p.slug IS NOT NULL AND p.slug<>''
+      ORDER BY p.id`,
+    );
+    const plan = rows.map((r) => {
+      const oldPath = r.public_path || '/' + r.slug;
+      const newPath =
+        '/' +
+        buildRentSlug({
+          id: Number(r.id),
+          slug: r.slug,
+          propertyType: r.property_type,
+          bedrooms: r.bedrooms,
+          areaSqft: r.area,
+          areaUnit: r.area_unit,
+          propertyUse: r.property_use,
+          projectName: r.project_name,
+          ownerName: r.owner_name,
+          locality: r.locality,
+          roadName: r.road_name,
+          city: r.city,
+        });
+      return {
+        id: Number(r.id),
+        property_type: r.property_type as string,
+        config_key: (r.config_key as string | null) || `property:${r.id}`,
+        revision: r.revision == null ? null : Number(r.revision),
+        old_path: oldPath as string,
+        new_path: newPath,
+        changed: oldPath !== newPath,
+      };
+    });
+    // Two listings must never be planned onto one URL.
+    const seen = new Map<string, number>();
+    for (const row of plan) {
+      const other = seen.get(row.new_path);
+      if (other !== undefined)
+        throw new ConflictException(
+          `Rent URL ${row.new_path} planned for properties ${other} and ${row.id}`,
+        );
+      seen.set(row.new_path, row.id);
+    }
+    return plan;
+  }
+
+  /**
+   * Moves each changed rent listing to its planned URL through the normal
+   * save path: a config version is kept and the old URL (custom path or raw
+   * slug) gets a permanent slug_change redirect. One transaction per listing,
+   * so a conflict skips that listing only.
+   */
+  async applyRentPaths(actor: number) {
+    const plan = (await this.rentPathPlan()).filter((row) => row.changed);
+    const moved: typeof plan = [];
+    const failed: { id: number; new_path: string; error: string }[] = [];
+    for (const row of plan) {
+      try {
+        await this.db.transaction((m) =>
+          this.persistConfig(
+            m,
+            row.config_key,
+            {
+              ...(row.revision == null ? {} : { revision: row.revision }),
+              public_path: row.new_path,
+            },
+            actor,
+          ),
+        );
+        moved.push(row);
+      } catch (e) {
+        failed.push({
+          id: row.id,
+          new_path: row.new_path,
+          error: (e as Error).message,
+        });
+      }
+    }
+    this.routingCache = undefined;
+    this.resaleCache = undefined;
+    await this.notifyIndexingBatch(moved.map((row) => row.new_path));
+    return { moved, failed };
   }
 
   private async persistConfig(
@@ -1018,6 +1119,30 @@ export class SeoEngineService {
       ),
     );
   }
+  /** One IndexNow ping for many URLs (bulk URL moves). */
+  private async notifyIndexingBatch(paths: string[]) {
+    if (!paths.length || !process.env.INDEXNOW_KEY) return;
+    for (let i = 0; i < paths.length; i += 10000) {
+      try {
+        const response = await fetch('https://api.indexnow.org/indexnow', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            host: new URL(SITE).host,
+            key: process.env.INDEXNOW_KEY,
+            keyLocation: SITE + '/indexnow-key.txt',
+            urlList: paths.slice(i, i + 10000).map((path) => SITE + path),
+          }),
+          signal: AbortSignal.timeout(15000),
+        });
+        if (!response.ok)
+          console.warn('[SEO] IndexNow returned', response.status);
+      } catch {
+        console.warn('[SEO] IndexNow unavailable');
+      }
+    }
+  }
+
   private async notifyIndexing(config: any) {
     // Dynamic, uncached sitemaps reflect this save immediately. IndexNow is
     // optional; a failed ping does not roll back an SEO save.
@@ -1490,6 +1615,26 @@ export class SeoEngineService {
     });
     locality = entity.locality || locality;
     const city = target?.city || rule?.city_name || 'Coimbatore';
+    // Rent listing titles are often the owner's name; templates use a
+    // privacy-safe name built from the listing instead.
+    const rentName =
+      scope === 'property' && intent === 'rent' && target
+        ? rentDisplayName({
+            id: Number(target.id),
+            propertyType: type,
+            title: target.title,
+            ownerName: target.owner_name,
+            projectName: target.project_name,
+            bedrooms: extra.bedrooms,
+            areaSqft:
+              Number(extra.built_up_area) ||
+              Number(extra.area_sqft) ||
+              Number(extra.carpet_area) ||
+              Number(extra.super_built_up_area),
+            areaUnit: extra.area_unit,
+            propertyUse: extra.property_use,
+          })
+        : '';
     const variables: any = {
       BHK:
         scope === 'property' && entity.bhk_config
@@ -1531,7 +1676,7 @@ export class SeoEngineService {
       RERA_ID: entity.rera_number,
       Index: 1,
       Project_Name: target?.name || '',
-      Property_Name: target?.title || target?.name || '',
+      Property_Name: rentName || target?.title || target?.name || '',
       Builder: entity.builder_entity_name,
     };
     const template = hydrate(
@@ -1560,6 +1705,8 @@ export class SeoEngineService {
         target?.title ||
         target?.name,
       h2: config?.h2 || '',
+      // Public name for rent listings (frontend shows it instead of the title).
+      ...(rentName ? { display_name: rentName } : {}),
       canonical_type: config?.canonical_type || 'self',
       canonical_url: resolveCanonical(
         config?.canonical_type,
