@@ -1233,7 +1233,16 @@ export class SeoEngineService {
       sublocations.find((s: any) => slug(s.locality_name) === locSlug);
     // Rent pages also take a road zone ("avinashi-road"); a locality with the
     // same name shares the page.
-    const road = renting && locSlug ? roadFromSlug(locSlug) : null;
+    let road = renting && locSlug ? roadFromSlug(locSlug) : null;
+    // Any "…-road" parses as a road: only roads with rent listings get a page.
+    if (road && !sub) {
+      const roads = roadVariants(road.slug);
+      const known = await this.db.query(
+        `SELECT 1 FROM properties p WHERE ${LIVE_PROPERTY} AND p.listing_type='Rent' AND LOWER(p.city)=LOWER(?) AND ${roadSql('p.road_name')} IN (${roads.map(() => '?').join(',')}) LIMIT 1`,
+        [city.city_name, ...roads],
+      );
+      if (!known.length) road = null;
+    }
     if (locSlug && !sub && !road) return null;
     const hub = Boolean(road || useHub);
     return {

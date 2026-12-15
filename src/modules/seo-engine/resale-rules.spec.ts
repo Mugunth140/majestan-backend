@@ -18,6 +18,8 @@ const makeService = (properties: any[] = []) => {
         meta_description: 'Explore {Size} {Property_Type} for resale in {Sub_Locality}, {City}. Compare second-hand listings and prices with Majestan Realty.',
       }];
     if (sql.includes('FROM properties p LEFT JOIN property_details d')) return properties;
+    // Road existence check: a road "exists" when the test passes properties.
+    if (sql.startsWith('SELECT 1 FROM properties p')) return properties.length ? [{ 1: 1 }] : [];
     return [];
   });
   return { svc: new SeoEngineService({ query } as any), query };
@@ -133,8 +135,11 @@ describe('resale listing rules', () => {
 });
 
 describe('rent road and use hubs', () => {
+  it('has no page for a road without rent listings', async () => {
+    expect(await makeService().svc.inferRule('/commercial-spaces-for-rent-in-nowhere-road-coimbatore')).toBeNull();
+  });
   it('infers a road hub', async () => {
-    const rule: any = await makeService().svc.inferRule('/commercial-spaces-for-rent-in-avinashi-road-coimbatore');
+    const rule: any = await makeService([{ id: 1 }]).svc.inferRule('/commercial-spaces-for-rent-in-avinashi-road-coimbatore');
     expect(rule).toMatchObject({
       transaction_intent: 'rent',
       property_type: 'commercial',
@@ -184,6 +189,7 @@ describe('rent hub titles', () => {
     const query = jest.fn(async (sql: string, args: any[] = []) => {
       if (sql.includes('FROM cities')) return cities;
       if (sql.includes('FROM sublocations')) return [];
+      if (sql.startsWith('SELECT 1 FROM properties p')) return [{ 1: 1 }];
       if (sql.includes('config_key=?') && args[0] === 'template:listing:commercial:rent')
         return [{ config_key: args[0], meta_title: '{Property_Type} for Rent in {Sub_Locality}, {City} | Majestan Realty', h1: '{Property_Type} for Rent in {Sub_Locality}, {City}' }];
       if (sql.includes('FROM properties p LEFT JOIN property_details d'))
