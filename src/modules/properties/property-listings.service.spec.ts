@@ -64,6 +64,39 @@ describe('Combined property and project listings', () => {
     expect(resaleParams).not.toContain('new');
   });
 
+  describe('rent road and use hubs', () => {
+    const run = (o: object) =>
+      properties
+        .databaseSearchQuery(query({ listingType: 'Rent', ...o }))
+        .getQueryAndParameters();
+    it('filters by road on its own', () => {
+      const [sql, params] = run({ road: 'mettupalayam-road' });
+      expect(sql).toContain("REPLACE(COALESCE(`p`.`road_name`,'')");
+      expect(params).toEqual(expect.arrayContaining(['mettupalayam road', 'metupalayam road']));
+    });
+    it('ORs the road with a locality of the same name', () => {
+      const [sql] = run({ road: 'avinashi-road', location: 'Avinashi Road' });
+      expect(sql).toMatch(/OR LOWER\(TRIM\(REPLACE\(REPLACE\(COALESCE\(`p`\.`road_name`/);
+    });
+    it('filters by use with its property types', () => {
+      const [sql, params] = run({ use: 'warehouse' });
+      expect(sql).toContain('REGEXP');
+      expect(params).toEqual(expect.arrayContaining(['commercial', 'industrial', 'ware ?houses?|godown|storage|logistic']));
+    });
+    it('validates road and use through the query whitelist', async () => {
+      const pipe = new ValidationPipe({ transform: true, whitelist: true });
+      const meta = { type: 'query' as const, metatype: PropertySearchQueryDto };
+      await expect(pipe.transform({ road: 'avinashi-road', use: 'office' }, meta)).resolves.toMatchObject({ road: 'avinashi-road', use: 'office' });
+      await expect(pipe.transform({ use: 'factory' }, meta)).rejects.toThrow();
+      await expect(pipe.transform({ road: "x' OR 1" }, meta)).rejects.toThrow();
+    });
+    it('lists no projects for a hub', async () => {
+      const search = jest.spyOn(properties, 'search').mockResolvedValue({ items: [], total: 0, page: 1, limit: 12 } as any);
+      await service.search(query({ listingType: 'Rent', road: 'sathy-road' }));
+      expect(search).toHaveBeenCalled();
+    });
+  });
+
   describe('sizeStep filter', () => {
     const run = (o: object) => properties.databaseSearchQuery(query(o)).getQueryAndParameters();
     it('applies acre bounds for farmland', () => {

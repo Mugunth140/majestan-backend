@@ -131,3 +131,70 @@ describe('resale listing rules', () => {
     expect((await svc.resolve('/apartments-for-rent-in-coimbatore', false)).variables).toMatchObject({ Size: '', Transaction_Type: 'Rent' });
   });
 });
+
+describe('rent road and use hubs', () => {
+  it('infers a road hub', async () => {
+    const rule: any = await makeService().svc.inferRule('/commercial-spaces-for-rent-in-avinashi-road-coimbatore');
+    expect(rule).toMatchObject({
+      transaction_intent: 'rent',
+      property_type: 'commercial',
+      sublocation_id: null,
+      road_slug: 'avinashi-road',
+      locality_name: 'Avinashi Road',
+      minimum_active_listings: 3,
+    });
+  });
+  it('infers use hubs city-wide and per locality', async () => {
+    expect(await makeService().svc.inferRule('/office-spaces-for-rent-in-coimbatore')).toMatchObject({
+      property_type: 'commercial',
+      property_use: 'office',
+    });
+    expect(await makeService().svc.inferRule('/warehouses-for-rent-in-saravanampatti-coimbatore')).toMatchObject({
+      property_type: null,
+      property_use: 'warehouse',
+      sublocation_id: 10,
+    });
+  });
+  it('rejects roads and uses outside rent', async () => {
+    const { svc } = makeService();
+    expect(await svc.inferRule('/commercial-spaces-for-sale-in-avinashi-road-coimbatore')).toBeNull();
+    expect(await svc.inferRule('/office-spaces-for-sale-in-coimbatore')).toBeNull();
+    expect(await svc.inferRule('/2-bhk-office-spaces-for-rent-in-coimbatore')).toBeNull();
+    expect(await svc.inferRule('/apartments-for-rent-in-nowhere-coimbatore')).toBeNull();
+  });
+  it('filters hub inventory by road and use', async () => {
+    const { svc, query } = makeService();
+    await (svc as any).matchingInventory({
+      inventory_kind: 'property',
+      transaction_intent: 'rent',
+      city_name: 'Coimbatore',
+      property_type: 'commercial',
+      road_slug: 'mettupalayam-road',
+      property_use: 'office',
+    });
+    const [sql, args] = query.mock.calls.at(-1)!;
+    expect(sql).toContain("REPLACE(COALESCE(p.road_name,'')");
+    expect(sql).toContain('REGEXP ?');
+    expect(args).toEqual(expect.arrayContaining(['mettupalayam road', 'metupalayam road', 'office']));
+  });
+});
+
+describe('rent hub titles', () => {
+  it('names the use and the road', async () => {
+    const query = jest.fn(async (sql: string, args: any[] = []) => {
+      if (sql.includes('FROM cities')) return cities;
+      if (sql.includes('FROM sublocations')) return [];
+      if (sql.includes('config_key=?') && args[0] === 'template:listing:commercial:rent')
+        return [{ config_key: args[0], meta_title: '{Property_Type} for Rent in {Sub_Locality}, {City} | Majestan Realty', h1: '{Property_Type} for Rent in {Sub_Locality}, {City}' }];
+      if (sql.includes('FROM properties p LEFT JOIN property_details d'))
+        return [1, 2, 3].map((id) => ({ id, price: 30000, max_price: 30000, area_sqft: 1000, type: 'industrial' }));
+      return [];
+    });
+    const svc = new SeoEngineService({ query } as any);
+    const seo: any = await svc.resolve('/warehouses-for-rent-in-sathy-road-coimbatore');
+    expect(seo.scope).toBe('listing');
+    expect(seo.h1).toBe('Warehouses for Rent in Sathy Road, Coimbatore');
+    expect(seo.robots_index).toBe(true);
+    expect(seo.rule).toMatchObject({ road_slug: 'sathy-road', property_use: 'warehouse' });
+  });
+});

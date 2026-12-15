@@ -127,6 +127,17 @@ export class PropertySearchQueryDto {
   @Matches(/^[a-z0-9-]{1,40}$/)
   sizeStep?: string;
 
+  /** Road slug ("avinashi-road"): listings on that road; ORed with `location`. */
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-z0-9-]{1,60}$/)
+  road?: string;
+
+  /** Commercial use hub: office, shop, showroom or warehouse. */
+  @IsOptional()
+  @IsIn(['office', 'shop', 'showroom', 'warehouse'])
+  use?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(32)

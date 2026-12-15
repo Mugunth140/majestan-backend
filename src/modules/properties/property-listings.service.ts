@@ -132,7 +132,12 @@ export class PropertyListingsService {
   }
 
   async search(query: PropertySearchQueryDto) {
-    if (query.propertyType && !PROJECT_TYPES.includes(query.propertyType)) {
+    // Road and use hubs list CRM properties only: projects carry neither field.
+    if (
+      query.road ||
+      query.use ||
+      (query.propertyType && !PROJECT_TYPES.includes(query.propertyType))
+    ) {
       return this.properties.search(query);
     }
     const descending =

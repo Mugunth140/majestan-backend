@@ -109,6 +109,7 @@ import { DataSource } from 'typeorm';
 import { StorageService } from '../storage/storage.service';
 import { mapFloorPlanFiles } from './floor-plan-files';
 import { SearchService } from '../search/search.service';
+import { rentUseHub, roadSql, roadVariants } from './utils/rent-hubs.util';
 
 @Injectable()
 export class PropertiesService {
@@ -252,6 +253,13 @@ export class PropertiesService {
         if (Number.isFinite(n)) qb.andWhere('details.bedrooms = :fBedrooms', { fBedrooms: n });
       }
     }
+    const hub = rentUseHub(query.use);
+    if (hub) {
+      qb.andWhere(
+        "p.propertyType IN (:...useTypes) AND LOWER(COALESCE(details.propertyUse, '')) REGEXP :usePattern",
+        { useTypes: hub.types, usePattern: hub.pattern },
+      );
+    }
     const facings = toStrList(query.facing).map(normFacing).filter(Boolean);
     if (facings.length > 0) {
       qb.andWhere(`LOWER(REPLACE(TRIM(details.propertyFacing), '-', ' ')) IN (:...fFacings)`, { fFacings: facings });
@@ -296,11 +304,17 @@ export class PropertiesService {
    * Shared by the DB and Meilisearch paths.
    */
   private applyPlaceFilters(qb: SelectQueryBuilder<Property>, query: PropertySearchQueryDto): void {
+    // A road hub matches listings on the road, and in a locality of the same name.
+    const roads = query.road ? roadVariants(query.road) : [];
+    const onRoad = `${roadSql('p.roadName')} IN (:...placeRoads)`;
     if (query.location) {
+      const inPlace = `${PLACE_EXPR('p.city')} = :placeLocation OR ${areaMatches('subloc.localityName', 'p.city', 'placeArea')}`;
       qb.andWhere(
-        `(${PLACE_EXPR('p.city')} = :placeLocation OR ${areaMatches('subloc.localityName', 'p.city', 'placeArea')})`,
-        { placeLocation: normPlace(query.location), placeArea: areaPlace(query.location, query.city) },
+        `(${inPlace}${roads.length ? ` OR ${onRoad}` : ''})`,
+        { placeLocation: normPlace(query.location), placeArea: areaPlace(query.location, query.city), placeRoads: roads },
       );
+    } else if (roads.length) {
+      qb.andWhere(onRoad, { placeRoads: roads });
     }
     if (query.city) {
       qb.andWhere(`${PLACE_EXPR('p.city')} = :placeCity`, { placeCity: normPlace(query.city) });

@@ -52,6 +52,16 @@ import {
   TYPE_SLUGS,
   xml,
 } from './seo-utils';
+import {
+  MIN_HUB_LISTINGS,
+  rentHubCounts,
+  rentUseHub,
+  roadFromSlug,
+  roadSql,
+  roadVariants,
+} from '../properties/utils/rent-hubs.util';
+/** Road and use hubs list CRM properties only (no projects). */
+const isHubRule = (rule: any) => Boolean(rule?.road_slug || rule?.property_use);
 
 /** Optional size prefix: any "N-bhk" plus every non-BHK resale size step key. */
 const INFER_RULE_PATTERN = new RegExp(
@@ -1178,9 +1188,17 @@ export class SeoEngineService {
   async inferRule(path: string) {
     const match = path.slice(1).match(INFER_RULE_PATTERN);
     if (!match) return null;
-    const type = match[2] === 'properties' ? '' : Object.entries(TYPE_SLUGS).find(
-      ([, value]) => value === match[2],
-    )?.[0];
+    const renting = match[3] === 'rent';
+    // Use hubs (office-spaces-for-rent-in-…) are rent-only and take no BHK prefix.
+    const useHub = renting && !match[1] ? rentUseHub(match[2]) : null;
+    if (useHub && useHub.slug !== match[2]) return null;
+    const type = useHub
+      ? useHub.types.length === 1
+        ? useHub.types[0]
+        : ''
+      : match[2] === 'properties'
+        ? ''
+        : Object.entries(TYPE_SLUGS).find(([, value]) => value === match[2])?.[0];
     if (type === undefined) return null;
     const resale = match[3] === 'resale';
     if (resale && type && !RESALE_TYPES.includes(type)) return null;
@@ -1213,7 +1231,11 @@ export class SeoEngineService {
       sublocations.find((s: any) => slug(s.locality_name) === locSlug && slug(localityLabel(s.locality_name, city.city_name)) === locSlug) ??
       sublocations.find((s: any) => slug(localityLabel(s.locality_name, city.city_name)) === locSlug) ??
       sublocations.find((s: any) => slug(s.locality_name) === locSlug);
-    if (locSlug && !sub) return null;
+    // Rent pages also take a road zone ("avinashi-road"); a locality with the
+    // same name shares the page.
+    const road = renting && locSlug ? roadFromSlug(locSlug) : null;
+    if (locSlug && !sub && !road) return null;
+    const hub = Boolean(road || useHub);
     return {
       inventory_kind: 'property',
       transaction_intent: resale ? 'resale' : match[3] === 'rent' ? 'rent' : 'buy',
@@ -1221,10 +1243,14 @@ export class SeoEngineService {
       city_id: city.id,
       city_name: city.city_name,
       sublocation_id: sub?.id || null,
-      locality_name: sub ? localityLabel(sub.locality_name, city.city_name) : null,
+      locality_name: sub
+        ? localityLabel(sub.locality_name, city.city_name)
+        : (road?.label ?? null),
+      ...(road ? { road_slug: road.slug } : {}),
+      ...(useHub ? { property_use: useHub.use } : {}),
       bedrooms: bhk ? Number(bhk[1]) : sizeStep?.bedrooms ?? null,
       size_step: sizeStep,
-      minimum_active_listings: MIN_INDEXABLE_LISTINGS,
+      minimum_active_listings: hub ? MIN_HUB_LISTINGS : MIN_INDEXABLE_LISTINGS,
       thin_content_guard_enabled: true,
       pinned_indexable: false,
       auto_stats_faqs: true,
@@ -1242,7 +1268,8 @@ export class SeoEngineService {
     if (
       total >= rule.minimum_active_listings ||
       rule.inventory_kind === 'project' ||
-      rule.transaction_intent === 'resale'
+      rule.transaction_intent === 'resale' ||
+      isHubRule(rule)
     )
       return total;
     const projects = await this.matchingInventory({
@@ -1292,11 +1319,27 @@ export class SeoEngineService {
         where.push('p.property_type=?');
         args.push(rule.property_type);
       }
+      const place: string[] = [];
       if (rule.sublocation_id) {
-        where.push(
+        place.push(
           'EXISTS(SELECT 1 FROM property_locations pl WHERE pl.property_id=p.id AND pl.location_id=?)',
         );
         args.push(rule.sublocation_id);
+      }
+      if (rule.road_slug) {
+        const roads = roadVariants(rule.road_slug);
+        place.push(
+          `${roadSql('p.road_name')} IN (${roads.map(() => '?').join(',')})`,
+        );
+        args.push(...roads);
+      }
+      if (place.length) where.push(`(${place.join(' OR ')})`);
+      const useHub = rentUseHub(rule.property_use);
+      if (useHub) {
+        where.push(
+          `p.property_type IN (${useHub.types.map(() => '?').join(',')}) AND LOWER(COALESCE(d.property_use,'')) REGEXP ?`,
+        );
+        args.push(...useHub.types, useHub.pattern);
       }
       if (rule.bedrooms) {
         where.push(
@@ -1666,7 +1709,9 @@ export class SeoEngineService {
       Property_Type:
         scope === 'property'
           ? SINGULAR_TYPES[type] || 'Property'
-          : TYPE_LABELS[type] || 'Properties',
+          : rentUseHub(rule?.property_use)?.label ||
+            TYPE_LABELS[type] ||
+            'Properties',
       Project_Type: TYPE_LABELS[type] || 'Properties',
       Transaction_Type:
         intent === 'resale' ? 'Resale' : intent === 'rent' ? 'Rent' : 'Sale',
@@ -1688,9 +1733,13 @@ export class SeoEngineService {
       Property_Name: rentName || target?.title || target?.name || '',
       Builder: entity.builder_entity_name,
     };
+    // Use hubs read {Property_Type} ("Warehouses"): the commercial template
+    // has it, the all-types one says "Properties".
+    const templateType =
+      scope === 'listing' && rule?.property_use ? 'commercial' : type;
     const template = hydrate(
       await this.one('SELECT * FROM seo_configs WHERE config_key=?', [
-        `template:${scope}:${type}:${intent}`,
+        `template:${scope}:${templateType}:${intent}`,
       ]),
     );
     const resolved: any = {
@@ -1884,7 +1933,8 @@ export class SeoEngineService {
         // or the FAQ contradicts the grid it sits under.
         const listed =
           rule.inventory_kind === 'project' ||
-          rule.transaction_intent === 'resale'
+          rule.transaction_intent === 'resale' ||
+          isHubRule(rule)
             ? Number(data.stats.total)
             : Number(data.stats.total) +
               (
@@ -2572,6 +2622,32 @@ export class SeoEngineService {
     return { total: here.find((c) => !c.step)?.total ?? 0, steps, localities };
   }
 
+  /** Rent road and use hubs with enough live listings to be indexed. */
+  async rentHubPaths(): Promise<string[]> {
+    const rows = await this.db.query(
+      `SELECT p.city,p.property_type,p.road_name,d.property_use,
+        GROUP_CONCAT(DISTINCT s.locality_name SEPARATOR '|') AS localities
+      FROM properties p LEFT JOIN property_details d ON d.property_id=p.id
+      LEFT JOIN property_locations pl ON pl.property_id=p.id LEFT JOIN sublocations s ON s.id=pl.location_id
+      WHERE ${LIVE_PROPERTY} AND p.listing_type='Rent' GROUP BY p.id`,
+    );
+    return rentHubCounts(
+      rows.map((row: any) => ({
+        city: slug(row.city || ''),
+        typeSlug: TYPE_SLUGS[row.property_type],
+        propertyType: row.property_type,
+        roadName: row.road_name,
+        propertyUse: row.property_use,
+        localities: String(row.localities || '')
+          .split('|')
+          .filter(Boolean)
+          .map((name) => slug(localityLabel(name, row.city))),
+      })),
+    )
+      .filter((hub) => hub.total >= MIN_HUB_LISTINGS)
+      .map((hub) => hub.path);
+  }
+
   async sitemapEntries(group: string) {
     let entries: any[] = [];
     if (group === 'projects')
@@ -2622,7 +2698,8 @@ export class SeoEngineService {
       // Explicit rules can override an automatic page; resolve those below. A page can have both
       // properties and projects, so list it once.
       const resale = (await this.resaleCombinations()).map((c) => c.path);
-      for (const path of new Set<string>([...automatic, ...resale]))
+      const hubs = await this.rentHubPaths();
+      for (const path of new Set<string>([...automatic, ...resale, ...hubs]))
         if (!paths.has(path)) entries.push({ path });
       for (const path of paths) {
         const seo = await this.resolve(path);

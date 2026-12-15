@@ -1,4 +1,5 @@
 import { getPropertyTypeCode, normalizeSeoSlug } from './property-slug.util';
+import { canonicalRoadName } from './rent-hubs.util';
 
 /**
  * Rent listing URL, modelled on Majestan's own listing pages
@@ -55,14 +56,6 @@ const TYPE_WORDS: Record<string, string> = {
   investment_property: 'investment-property',
 };
 
-/** Misspelt or long CRM road names → the name people search. */
-const ROAD_ALIASES: Record<string, string> = {
-  'metupalayam road': 'mettupalayam road',
-  'palldam kochin road': 'palladam road',
-  'l&t bye pass salemkochin highway': 'l and t bypass road',
-  'l&t byepass road': 'l and t bypass road',
-};
-
 function typeWord(propertyType: string, propertyUse?: string | null): string {
   const use = String(propertyUse ?? '')
     .trim()
@@ -87,14 +80,8 @@ function roadSlug(
   roadName: string | null | undefined,
   localitySlug: string,
 ): string {
-  const raw = String(roadName ?? '')
-    .trim()
-    .toLowerCase()
-    .replace(/\s+/g, ' ');
-  if (!raw) return '';
-  const name = ROAD_ALIASES[raw] ?? raw;
-  // Only real road names: stray CRM values ("ante") never reach the URL.
-  if (!/\b(road|highway|bypass|salai|main road)\b/.test(name)) return '';
+  const name = canonicalRoadName(roadName);
+  if (!name) return '';
   const slug = normalizeSeoSlug(name);
   // "Avinashi Road" locality + "avinashi road" road → say it once.
   const firstWord = slug.split('-')[0];
