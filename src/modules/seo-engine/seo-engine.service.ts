@@ -1,5 +1,6 @@
 import { validateRobotsPolicy, cleanSeoText, decodeSeoEntities, usableArea } from './seo-quality';
 import { resolveCanonical } from './canonical';
+import { listingCopy, ListingFacts } from './listing-copy';
 import {
   BadRequestException,
   ConflictException,
@@ -121,6 +122,12 @@ export class SeoEngineService {
   private routingCache?: { expires: number; value: any };
   /** resaleCombinations() for 60 s: the public resale-links endpoint and sitemaps share it. */
   private resaleCache?: { expires: number; value: ResaleCombination[] };
+  /**
+   * Listing page resolutions for 60 s. One render asks 2–3 times (metadata,
+   * page, detail lookup) and crawl bursts hit the in-flight limit otherwise.
+   */
+  private listingCache = new Map<string, { expires: number; value: any }>();
+  private static readonly LISTING_CACHE_MAX = 2000;
   private async one(
     sql: string,
     args: any[] = [],
@@ -530,6 +537,7 @@ export class SeoEngineService {
       this.persistConfig(m, key, body, actor),
     );
     this.routingCache = undefined;
+    this.listingCache.clear();
     this.resaleCache = undefined;
     await this.notifyIndexing(saved);
     return saved;
@@ -627,6 +635,7 @@ export class SeoEngineService {
       }
     }
     this.routingCache = undefined;
+    this.listingCache.clear();
     this.resaleCache = undefined;
     await this.notifyIndexingBatch(moved.map((row) => row.new_path));
     return { moved, failed };
@@ -1018,6 +1027,7 @@ export class SeoEngineService {
       return config;
     });
     this.routingCache = undefined;
+    this.listingCache.clear();
     this.resaleCache = undefined;
     await this.notifyIndexing(saved);
     return saved;
@@ -1033,6 +1043,7 @@ export class SeoEngineService {
       row.seo_config_id,
     ]);
     this.routingCache = undefined;
+    this.listingCache.clear();
     this.resaleCache = undefined;
     return { removed: true };
   }
@@ -1045,6 +1056,7 @@ export class SeoEngineService {
   async saveRedirect(body: any, actor: number) {
     const saved = await this.db.transaction((m) => this.persistRedirect(m, body, actor));
     this.routingCache = undefined;
+    this.listingCache.clear();
     this.resaleCache = undefined;
     return saved;
   }
@@ -1105,6 +1117,7 @@ export class SeoEngineService {
   async removeRedirect(id: number) {
     await this.db.query('DELETE FROM seo_redirects WHERE id=?', [id]);
     this.routingCache = undefined;
+    this.listingCache.clear();
     this.resaleCache = undefined;
     return { removed: true };
   }
@@ -1263,33 +1276,70 @@ export class SeoEngineService {
       bedrooms: bhk ? Number(bhk[1]) : sizeStep?.bedrooms ?? null,
       size_step: sizeStep,
       minimum_active_listings: minListings(renting),
-      thin_content_guard_enabled: true,
-      pinned_indexable: false,
-      auto_stats_faqs: true,
     };
   }
 
   /**
-   * Listings a listing page shows, for the thin-content guard. Property pages also show the
-   * matching projects (e.g. 77 apartment projects in Chennai with no resale flats), so a page
-   * is only thin when neither has enough.
+   * What a listing page shows, as facts for listingCopy(). Property pages also show the
+   * matching projects (e.g. 77 apartment projects in Chennai with no resale flats); resale
+   * pages and road/use hubs list properties only.
    */
-  async activeListingCount(rule: any, data: any): Promise<number> {
-    const total = Number(data?.stats?.total ?? 0);
-    // Resale pages never show projects.
-    if (
-      total >= rule.minimum_active_listings ||
-      rule.inventory_kind === 'project' ||
-      rule.transaction_intent === 'resale' ||
-      isHubRule(rule)
-    )
-      return total;
-    const projects = await this.matchingInventory({
-      ...rule,
-      inventory_kind: 'project',
-      project_type: rule.property_type || null,
-    });
-    return total + projects.stats.total;
+  async listingFacts(rule: any): Promise<{ facts: ListingFacts; data: any }> {
+    const data = await this.matchingInventory(rule);
+    const projects =
+      rule.inventory_kind !== 'project' &&
+      rule.transaction_intent !== 'resale' &&
+      !isHubRule(rule)
+        ? await this.matchingInventory({
+            ...rule,
+            inventory_kind: 'project',
+            project_type: rule.property_type || null,
+          })
+        : null;
+    const both = [data, ...(projects ? [projects] : [])];
+    const prices = both.flatMap((d) => [d.stats.min_price, d.stats.max_price]).filter((n) => Number(n) > 0).map(Number);
+    const sqftSamples = both.reduce((n, d) => n + d.stats.price_sqft_sample_count, 0);
+    const city = rule.city_name;
+    const byLocality = new Map<string, number>();
+    const byBedrooms = new Map<number, number>();
+    for (const d of both)
+      for (const row of d.items) {
+        const name = row.locality_name ? displayName(localityLabel(String(row.locality_name), city)) : '';
+        if (name && slug(name) !== slug(city)) byLocality.set(name, (byLocality.get(name) || 0) + 1);
+      }
+    for (const row of data.items)
+      if (Number(row.bedrooms) > 0)
+        byBedrooms.set(Number(row.bedrooms), (byBedrooms.get(Number(row.bedrooms)) || 0) + 1);
+    const typeKey = rule.property_type || rule.project_type || '';
+    return {
+      data,
+      facts: {
+        intent: rule.transaction_intent,
+        typeLabel: rentUseHub(rule.property_use)?.label || TYPE_LABELS[typeKey] || 'Properties',
+        size: rule.size_step?.label ?? (rule.bedrooms ? `${Number(rule.bedrooms)} BHK` : ''),
+        locality: rule.locality_name || '',
+        city,
+        isRoad: Boolean(rule.road_slug && !rule.sublocation_id),
+        total: both.reduce((n, d) => n + d.stats.total, 0),
+        projects: projects?.stats.total || 0,
+        minPrice: prices.length ? Math.min(...prices) : null,
+        maxPrice: prices.length ? Math.max(...prices) : null,
+        pricedCount: both.reduce((n, d) => n + d.stats.priced_count, 0),
+        avgPriceSqft: sqftSamples
+          ? both.reduce((sum, d) => sum + (d.stats.average_price_sqft || 0) * d.stats.price_sqft_sample_count, 0) / sqftSamples
+          : null,
+        sqftSamples,
+        bhkMix: [...byBedrooms]
+          .map(([bedrooms, total]) => ({ bedrooms, total }))
+          .sort((a, b) => b.total - a.total || a.bedrooms - b.bedrooms),
+        topLocalities: rule.locality_name
+          ? []
+          : [...byLocality]
+              .map(([name, total]) => ({ name, total }))
+              .sort((a, b) => b.total - a.total || a.name.localeCompare(b.name))
+              .slice(0, 5),
+      },
+    };
   }
 
   private async matchingInventory(rule: any) {
@@ -1319,7 +1369,7 @@ export class SeoEngineService {
       sql = `SELECT p.id,p.name AS title,TRIM(LEADING '/' FROM COALESCE(c.public_path,p.canonical_slug)) AS slug,p.project_type AS type,
         (SELECT MIN(u.${priceColumn}) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>0) AS price,
         (SELECT MAX(u.${priceColumn}) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>0) AS max_price,
-        (SELECT AVG(u.${priceColumn}/NULLIF(COALESCE(u.builtup_area_sqft,u.carpet_area_sqft,u.plot_area_sqft),0)) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>0) AS price_sqft,NULL AS area_sqft,p.cover_image_url AS image_url,p.updated_at FROM projects p LEFT JOIN seo_configs c ON c.project_id=p.id WHERE ${where.join(' AND ')}`;
+        (SELECT AVG(u.${priceColumn}/NULLIF(COALESCE(u.builtup_area_sqft,u.carpet_area_sqft,u.plot_area_sqft),0)) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>0) AS price_sqft,NULL AS area_sqft,p.sublocation AS locality_name,p.cover_image_url AS image_url,p.updated_at FROM projects p LEFT JOIN seo_configs c ON c.project_id=p.id WHERE ${where.join(' AND ')}`;
     } else {
       const where = [
         LIVE_PROPERTY,
@@ -1375,7 +1425,8 @@ export class SeoEngineService {
         where.push(`(${size.sql})`);
         args.push(...size.params);
       }
-      sql = `SELECT p.id,p.title,TRIM(LEADING '/' FROM COALESCE(c.public_path,p.slug)) AS slug,p.property_type AS type,p.price,p.price AS max_price,d.area_sqft,p.updated_at,
+      sql = `SELECT p.id,p.title,TRIM(LEADING '/' FROM COALESCE(c.public_path,p.slug)) AS slug,p.property_type AS type,p.price,p.price AS max_price,d.area_sqft,d.bedrooms,p.updated_at,
+        (SELECT MIN(s.locality_name) FROM property_locations pl JOIN sublocations s ON s.id=pl.location_id WHERE pl.property_id=p.id) AS locality_name,
         (SELECT i.image_url FROM property_images i WHERE i.property_id=p.id ORDER BY i.is_primary DESC,i.id LIMIT 1) AS image_url
         FROM properties p LEFT JOIN property_details d ON d.property_id=p.id LEFT JOIN seo_configs c ON c.property_id=p.id WHERE ${where.join(' AND ')}`;
     }
@@ -1432,6 +1483,19 @@ export class SeoEngineService {
   }
 
   async resolve(rawPath: string, includeRedirect = true): Promise<any> {
+    const key = `${includeRedirect ? 1 : 0}:${pathValue(rawPath)}`;
+    const hit = this.listingCache.get(key);
+    if (hit && hit.expires > Date.now()) return hit.value;
+    const value = await this.resolveUncached(rawPath, includeRedirect);
+    if (value?.scope === 'listing') {
+      if (this.listingCache.size >= SeoEngineService.LISTING_CACHE_MAX)
+        this.listingCache.delete(this.listingCache.keys().next().value as string);
+      this.listingCache.set(key, { expires: Date.now() + 60_000, value });
+    }
+    return value;
+  }
+
+  private async resolveUncached(rawPath: string, includeRedirect: boolean): Promise<any> {
     const path = pathValue(rawPath);
     if (includeRedirect) {
       const redirect = await this.one(
@@ -1456,6 +1520,8 @@ export class SeoEngineService {
     let config = hydrate(
       await this.one('SELECT * FROM seo_configs WHERE public_path=?', [path]),
     );
+    // Listing pages are automatic: a stray hand-made listing row is ignored.
+    if (config?.scope === 'listing') config = null;
     let target: any = null,
       scope = config?.scope;
     if (scope === 'property')
@@ -1503,14 +1569,8 @@ export class SeoEngineService {
       return { gone: true, scope, robots_index: false };
     if ((scope === 'property' || scope === 'project') && !target)
       return { gone: true, scope, robots_index: false };
-    let rule =
-      scope === 'listing' && config
-        ? await this.one(
-            `SELECT l.*,ct.city_name,s.locality_name FROM seo_listing_pages l JOIN cities ct ON ct.id=l.city_id LEFT JOIN sublocations s ON s.id=l.sublocation_id WHERE l.seo_config_id=?`,
-            [config.id],
-          )
-        : null;
-    if (!scope || (scope === 'listing' && !rule)) {
+    let rule: any = null;
+    if (!scope) {
       const inferred = await this.inferRule(path);
       if (inferred) {
         scope = 'listing';
@@ -1552,8 +1612,20 @@ export class SeoEngineService {
       type = '',
       locality = '',
       extra: any = {};
+    let copy: ReturnType<typeof listingCopy> | null = null;
+    let listingIndexable = true;
     if (scope === 'listing' && rule) {
-      data = await this.matchingInventory(rule);
+      const gathered = await this.listingFacts(rule);
+      data = gathered.data;
+      copy = listingCopy(gathered.facts);
+      const sizePage = Boolean(rule.bedrooms || rule.size_step);
+      // A size page listing exactly what its parent lists duplicates it.
+      const parentTotal = sizePage
+        ? (await this.listingFacts({ ...rule, bedrooms: null, size_step: null })).facts.total
+        : Infinity;
+      listingIndexable =
+        gathered.facts.total >= rule.minimum_active_listings &&
+        gathered.facts.total < parentTotal;
       intent = rule.transaction_intent;
       type = rule.property_type || rule.project_type || 'properties';
       locality = rule.locality_name || '';
@@ -1753,11 +1825,15 @@ export class SeoEngineService {
     // has it, the all-types one says "Properties".
     const templateType =
       scope === 'listing' && rule?.property_use ? 'commercial' : type;
-    const template = hydrate(
-      await this.one('SELECT * FROM seo_configs WHERE config_key=?', [
-        `template:${scope}:${templateType}:${intent}`,
-      ]),
-    );
+    // Listing pages take their text from listingCopy(), never a template.
+    const template =
+      scope === 'listing'
+        ? null
+        : hydrate(
+            await this.one('SELECT * FROM seo_configs WHERE config_key=?', [
+              `template:${scope}:${templateType}:${intent}`,
+            ]),
+          );
     const resolved: any = {
       scope,
       path: publicPath,
@@ -1765,15 +1841,18 @@ export class SeoEngineService {
       target_id: target?.id,
       config_key: config?.config_key,
       meta_title:
+        copy?.meta_title ||
         config?.meta_title ||
         renderTemplate(template?.meta_title, variables) ||
         target?.name ||
         target?.title ||
         (scope === 'page' ? '' : 'Majestan Realty'),
       meta_description:
+        copy?.meta_description ||
         config?.meta_description ||
         renderTemplate(template?.meta_description, variables),
       h1:
+        copy?.h1 ||
         config?.h1 ||
         renderTemplate(template?.h1, variables) ||
         target?.title ||
@@ -1930,53 +2009,11 @@ export class SeoEngineService {
         resolved.media = [{ image_url: image, key: 'primary', kind: 'Photo' }];
     }
     if (scope === 'listing') {
-      resolved.show_live_market_snapshot =
-        rule?.show_live_market_snapshot !== false &&
-        rule?.show_live_market_snapshot !== 0;
-      if (
-        rule?.thin_content_guard_enabled &&
-        !rule.pinned_indexable &&
-        (await this.activeListingCount(rule, data)) <
-          rule.minimum_active_listings
-      )
-        resolved.robots_index = false;
-      resolved.intro_content = rule?.intro_content || '';
-      resolved.bottom_content =
-        rule?.bottom_content || config?.settings?.legacy_bottom_content || '';
-      resolved.faqs = [...resolved.faqs, ...json<any[]>(rule?.faqs, [])];
-      if (rule?.auto_stats_faqs && data.stats) {
-        // Property listing pages also show matching projects, so count both
-        // or the FAQ contradicts the grid it sits under.
-        const listed =
-          rule.inventory_kind === 'project' ||
-          rule.transaction_intent === 'resale' ||
-          isHubRule(rule)
-            ? Number(data.stats.total)
-            : Number(data.stats.total) +
-              (
-                await this.matchingInventory({
-                  ...rule,
-                  inventory_kind: 'project',
-                  project_type: rule.property_type || null,
-                })
-              ).stats.total;
-        resolved.faqs.push({
-          question: `How many ${variables.Property_Type.toLowerCase()} are available for ${variables.Transaction_Type.toLowerCase()} in ${variables.Location}?`,
-          answer: `Majestan Realty currently lists ${listed} matching active listings.`,
-        });
-        const { min_price: low, max_price: high, priced_count: priced } =
-          data.stats;
-        if (Number(priced) >= 2 && Number(low) > 0 && Number(high) > Number(low))
-          resolved.faqs.push({
-            question: `What is the ${intent === 'rent' ? 'monthly rent' : 'price'} range for ${variables.Property_Type.toLowerCase()} in ${variables.Location}?`,
-            answer: `${intent === 'rent' ? 'Monthly rents' : 'Asking prices'} range from ${priceLabel(low)} to ${priceLabel(high)}, based on ${priced} listings with a stated ${intent === 'rent' ? 'rent' : 'price'}.`,
-          });
-        if (data.stats.average_price_sqft)
-          resolved.faqs.push({
-            question: `What is the average ${intent === 'rent' ? 'monthly rent' : 'asking price'} per square foot in ${variables.Location}?`,
-            answer: `The average ${intent === 'rent' ? 'monthly rent' : 'asking price'} is ₹${data.stats.average_price_sqft.toLocaleString('en-IN')} per sq.ft, based on ${data.stats.price_sqft_sample_count} listings with known prices and areas.`,
-          });
-      }
+      resolved.show_live_market_snapshot = true;
+      resolved.robots_index = listingIndexable;
+      resolved.intro_content = copy?.intro || '';
+      resolved.bottom_content = '';
+      resolved.faqs = copy?.faqs || [];
     }
     if (target && !resolved.faqs.length)
       resolved.faqs = await this.db.query(

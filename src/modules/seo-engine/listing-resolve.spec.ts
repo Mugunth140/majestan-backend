@@ -1,0 +1,130 @@
+jest.mock('../storage/storage.service', () => ({ StorageService: class {} }));
+import { SeoEngineService } from './seo-engine.service';
+
+const cities = [
+  { id: 1, city_name: 'Coimbatore' },
+  { id: 2, city_name: 'Chennai' },
+];
+const subs: Record<number, any[]> = {
+  1: [{ id: 10, locality_name: 'Peelamedu' }],
+  2: [{ id: 20, locality_name: 'Medavakkam, Chennai' }],
+};
+const item = (over: any = {}) => ({
+  id: Math.random(),
+  title: 'x',
+  slug: 'x',
+  type: 'apartment',
+  price: 5000000,
+  max_price: 5000000,
+  area_sqft: 1000,
+  bedrooms: 2,
+  locality_name: 'Peelamedu',
+  ...over,
+});
+
+/**
+ * Routes resolve()'s queries by SQL text. `properties(sql)` answers the
+ * property inventory query, `projects` the project one.
+ */
+function service(opts: {
+  properties: (sql: string) => any[];
+  projects?: any[];
+  config?: any;
+}) {
+  const query = jest.fn(async (sql: string, args: any[] = []) => {
+    if (sql.includes('FROM seo_redirects')) return [];
+    if (sql.includes('FROM seo_configs WHERE public_path')) return opts.config ? [opts.config] : [];
+    if (sql.includes('FROM cities')) return cities;
+    if (sql.includes('FROM sublocations')) return subs[args[0]] ?? [];
+    if (sql.includes('SELECT 1 FROM properties p')) return [{ 1: 1 }];
+    if (sql.includes('FROM projects p')) return opts.projects ?? [];
+    if (sql.includes('FROM properties p')) return opts.properties(sql);
+    return [];
+  });
+  return { svc: new SeoEngineService({ query } as any), query };
+}
+const inventoryCalls = (query: jest.Mock) =>
+  query.mock.calls.filter(([sql]) => /FROM (properties|projects) p\b/.test(sql) && !sql.startsWith('SELECT 1'));
+
+describe('listing pages resolve from inventory facts', () => {
+  it('rent_page_with_two_listings_noindex', async () => {
+    const { svc } = service({ properties: () => [item(), item()] });
+    const seo = await svc.resolve('/apartments-for-rent-in-peelamedu-coimbatore');
+    expect(seo.scope).toBe('listing');
+    expect(seo.robots_index).toBe(false);
+    const three = service({ properties: () => [item(), item(), item()] });
+    expect((await three.svc.resolve('/apartments-for-rent-in-peelamedu-coimbatore')).robots_index).toBe(true);
+  });
+
+  it('hub_counts_exclude_projects', async () => {
+    const { svc, query } = service({
+      properties: () => [item({ type: 'commercial' }), item({ type: 'commercial' }), item({ type: 'commercial' })],
+      projects: [item(), item()],
+    });
+    const seo = await svc.resolve('/office-spaces-for-rent-in-coimbatore');
+    expect(query.mock.calls.some(([sql]) => sql.includes('FROM projects p'))).toBe(false);
+    expect(seo.faqs[0].answer).toContain('3 matching listings');
+    expect(seo.faqs[0].answer).not.toContain('project');
+  });
+
+  it('sale_page_counts_projects_in_copy', async () => {
+    const { svc } = service({ properties: () => [], projects: [item({ price: 4500000, max_price: 21000000, price_sqft: 7000 })] });
+    const seo = await svc.resolve('/apartments-for-sale-in-chennai');
+    expect(seo.robots_index).toBe(true);
+    expect(seo.meta_title).toBe('Apartments for Sale in Chennai | Majestan Realty');
+    expect(seo.intro_content).toContain('1 new project');
+  });
+
+  it('size_page_identical_to_parent_noindex', async () => {
+    const four = [item({ bedrooms: 3 }), item({ bedrooms: 3 }), item({ bedrooms: 3 }), item({ bedrooms: 3 })];
+    const same = service({ properties: () => four });
+    expect((await same.svc.resolve('/3-bhk-apartments-for-sale-in-peelamedu-coimbatore')).robots_index).toBe(false);
+    const parentHasMore = service({
+      properties: (sql) => (sql.includes('d.bedrooms=?') ? four : [...four, item(), item()]),
+    });
+    const seo = await parentHasMore.svc.resolve('/3-bhk-apartments-for-sale-in-peelamedu-coimbatore');
+    expect(seo.robots_index).toBe(true);
+    expect(seo.h1).toBe('3 BHK Apartments for Sale in Peelamedu, Coimbatore');
+  });
+
+  it('listing_ignores_listing_scope_config', async () => {
+    const { svc } = service({
+      properties: () => [item(), item()],
+      config: { id: 9, scope: 'listing', config_key: 'listing:x', public_path: '/apartments-for-sale-in-peelamedu-coimbatore', meta_title: 'Hand made', robots_index: 0 },
+    });
+    const seo = await svc.resolve('/apartments-for-sale-in-peelamedu-coimbatore');
+    expect(seo.config_key).toBeUndefined();
+    expect(seo.meta_title).toBe('Apartments for Sale in Peelamedu, Coimbatore | Majestan Realty');
+    expect(seo.robots_index).toBe(true);
+  });
+
+  it('listing_resolve_is_cached', async () => {
+    const { svc, query } = service({ properties: () => [item(), item()] });
+    await svc.resolve('/apartments-for-sale-in-chennai');
+    const first = inventoryCalls(query).length;
+    expect(first).toBeGreaterThan(0);
+    await svc.resolve('/apartments-for-sale-in-chennai');
+    expect(inventoryCalls(query).length).toBe(first);
+  });
+
+  it('faqs_in_json_ld', async () => {
+    const { svc } = service({ properties: () => [item({ price: 4000000 }), item({ price: 6000000 })] });
+    const seo = await svc.resolve('/apartments-for-sale-in-peelamedu-coimbatore');
+    expect(seo.faqs.length).toBeGreaterThanOrEqual(2);
+    const faq = seo.json_ld['@graph'].find((n: any) => n['@type'] === 'FAQPage');
+    expect(faq.mainEntity).toHaveLength(seo.faqs.length);
+  });
+
+  it('city_page_names_top_localities', async () => {
+    const { svc } = service({
+      properties: () => [
+        item({ locality_name: 'Medavakkam, Chennai' }),
+        item({ locality_name: 'Medavakkam, Chennai' }),
+        item({ locality_name: 'Porur' }),
+      ],
+    });
+    const seo = await svc.resolve('/apartments-for-sale-in-chennai');
+    expect(seo.intro_content).toContain('Medavakkam (2) and Porur (1)');
+    expect(seo.intro_content).not.toMatch(/Chennai,\s*Chennai/);
+  });
+});

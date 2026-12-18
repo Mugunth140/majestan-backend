@@ -71,9 +71,6 @@ describe('resale listing rules', () => {
       bedrooms: 4,
       size_step: null,
       minimum_active_listings: 1,
-      thin_content_guard_enabled: true,
-      pinned_indexable: false,
-      auto_stats_faqs: true,
     });
     // Any BHK count still works for sale/rent, on any type, as before.
     expect(await makeService().svc.inferRule('/5-bhk-villas-for-rent-in-coimbatore')).toMatchObject({ bedrooms: 5, transaction_intent: 'rent' });
@@ -90,7 +87,7 @@ describe('resale listing rules', () => {
   it('never counts projects for resale pages', async () => {
     const { svc, query } = makeService([]);
     const rule = { inventory_kind: 'property', transaction_intent: 'resale', property_type: 'apartment', city_name: 'Coimbatore', minimum_active_listings: 1 };
-    expect(await svc.activeListingCount(rule, { stats: { total: 0 } })).toBe(0);
+    expect((await svc.listingFacts(rule)).facts).toMatchObject({ total: 0, projects: 0 });
     expect(query.mock.calls.some(([sql]) => String(sql).includes('FROM projects'))).toBe(false);
   });
 
@@ -114,17 +111,22 @@ describe('resale listing rules', () => {
     expect(seo.variables.Transaction_Type).toBe('Resale');
     expect(seo.variables.Size).toBe('');
     expect(seo.meta_title).toBe('Apartments for Resale in Coimbatore | Majestan Realty');
-    expect(seo.faqs[0].question).toContain('for resale in');
-    expect(seo.faqs[0].answer).toContain('lists 0 matching');
+    // An empty page gets no FAQs and never prints "0".
+    expect(seo.faqs).toEqual([]);
+    expect(seo.meta_description).not.toMatch(/\b0\b/);
     expect(query.mock.calls.some(([sql]) => String(sql).includes('FROM projects p'))).toBe(false);
   });
 
   it('renders the size label and indexes a resale page with stock', async () => {
     const { svc } = makeService([{ id: 1, price: 5000000, type: 'apartment', area_sqft: 1000 }]);
-    const seo = await svc.resolve('/2-bhk-apartments-for-resale-in-saravanampatti-coimbatore', false);
-    expect(seo.variables.Size).toBe('2 BHK');
-    expect(seo.h1).toBe('2 BHK Apartments for Resale in Saravanampatti, Coimbatore');
+    const seo = await svc.resolve('/apartments-for-resale-in-saravanampatti-coimbatore', false);
+    expect(seo.h1).toBe('Apartments for Resale in Saravanampatti, Coimbatore');
     expect(seo.robots_index).toBe(true);
+    const sized = await svc.resolve('/2-bhk-apartments-for-resale-in-saravanampatti-coimbatore', false);
+    expect(sized.variables.Size).toBe('2 BHK');
+    expect(sized.h1).toBe('2 BHK Apartments for Resale in Saravanampatti, Coimbatore');
+    // The mock's parent page lists the same single listing: a duplicate, so noindex.
+    expect(sized.robots_index).toBe(false);
   });
 
   it('sets Size for buy BHK pages and leaves it empty otherwise', async () => {

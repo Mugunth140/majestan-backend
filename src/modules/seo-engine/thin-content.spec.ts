@@ -11,24 +11,23 @@ describe('thin-content guard on listing pages', () => {
 
   it('counts matching projects when a city has no resale listings', async () => {
     const { svc } = service(0, 77);
-    expect(await svc.activeListingCount(rule, { stats: { total: 0 } })).toBe(77);
+    expect((await svc.listingFacts(rule)).facts).toMatchObject({ total: 77, projects: 77 });
   });
 
   it('stays thin when neither properties nor projects match', async () => {
     const { svc } = service(0, 0);
-    expect(await svc.activeListingCount({ ...rule, property_type: 'plot' }, { stats: { total: 0 } })).toBe(0);
+    expect((await svc.listingFacts({ ...rule, property_type: 'plot' })).facts.total).toBe(0);
   });
 
-  it('skips the project lookup when properties already pass', async () => {
-    const { svc, query } = service(0, 0);
-    expect(await svc.activeListingCount(rule, { stats: { total: 5 } })).toBe(5);
-    expect(query).not.toHaveBeenCalled();
+  it('counts properties and projects together', async () => {
+    const { svc } = service(5, 2);
+    expect((await svc.listingFacts(rule)).facts).toMatchObject({ total: 7, projects: 2 });
   });
 
   it('matches projects whose locality is stored with the city', async () => {
     const { svc, query } = service(0, 3);
-    await svc.activeListingCount({ ...rule, locality_name: 'Medavakkam' }, { stats: { total: 0 } });
-    const [sql, args] = query.mock.calls[0] as any[];
+    await svc.listingFacts({ ...rule, locality_name: 'Medavakkam' });
+    const [sql, args] = query.mock.calls.find(([s]) => s.includes('FROM projects p')) as any[];
     expect(sql).toContain("LOWER(TRIM(TRAILING ',' FROM TRIM(p.sublocation))) IN (LOWER(?), LOWER(CONCAT(?, ', ', p.city)))");
     expect(args).toEqual(['Chennai', 'Medavakkam', 'Medavakkam', 'apartment']);
   });
