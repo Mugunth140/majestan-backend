@@ -39,9 +39,11 @@ export const FEATURED_PROPERTY_RELATIONS = [
 export async function toFeaturedProperty(
   p: Property,
   readUrl: (key: string) => string,
+  /** The SEO public path without its slash, when the listing was moved off its raw slug. */
+  publicSlug?: string,
 ): Promise<FeaturedProperty> {
   const propertyType = String(p.propertyType);
-  const slug = p.slug?.trim() || `${propertyType}-${p.id}`;
+  const slug = publicSlug || p.slug?.trim() || `${propertyType}-${p.id}`;
   const images = await p.propertyImages;
   const primaryKey = images?.find((img) => img.isPrimary)?.imageUrl || images?.[0]?.imageUrl || null;
 
@@ -84,6 +86,6 @@ export async function toFeaturedProperty(
     possession: d?.possessionStatus?.trim() || null,
     facing: d?.propertyFacing?.trim() || null,
     propertyCondition: p.propertyCondition?.trim() || null,
-    detailPath: p.slug?.trim() ? `/${p.slug.trim()}` : `/${slug}-${getPropertyTypeCode(propertyType)}${p.id}`,
+    detailPath: publicSlug || p.slug?.trim() ? `/${slug}` : `/${slug}-${getPropertyTypeCode(propertyType)}${p.id}`,
   };
 }

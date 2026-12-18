@@ -1,3 +1,4 @@
+import { propertyPublicSlugs } from '../properties/utils/public-slug.util';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, Not } from 'typeorm';
@@ -129,13 +130,17 @@ export class SimilarService {
       await Promise.all(candidates.map(traits)),
       PROPERTY_CRITERIA,
     );
+    const publicSlugs = await propertyPublicSlugs(
+      this.dataSource,
+      ranked.map(({ item }) => item.id),
+    );
     return Promise.all(
       ranked.map(async ({ item, matches }) => {
         const property = byId.get(item.id)!;
         const details = await property.propertyDetails;
         const d = Array.isArray(details) ? details[0] : details;
         return {
-          ...(await toFeaturedProperty(property, this.readUrl)),
+          ...(await toFeaturedProperty(property, this.readUrl, publicSlugs.get(property.id))),
           ...areaFacts(d),
           matches,
         };

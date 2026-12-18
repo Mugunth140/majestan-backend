@@ -30,6 +30,7 @@ function setup(pickedIds: number[] = []) {
   const projectRepo = { count: jest.fn(), createQueryBuilder: jest.fn() };
   const em = { delete: jest.fn(), insert: jest.fn() };
   const dataSource = {
+    query: jest.fn(async () => []),
     getRepository: jest.fn((entity) => (entity === Property ? propertyRepo : projectRepo)),
     transaction: jest.fn(async (fn) => fn(em)),
   };

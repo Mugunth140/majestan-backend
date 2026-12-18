@@ -1,3 +1,4 @@
+import { propertyPublicSlugs } from '../properties/utils/public-slug.util';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { Brackets, DataSource, In, Repository } from 'typeorm';
@@ -174,7 +175,10 @@ export class ShowcasesService {
         take: FALLBACK_LIMIT,
       });
     }
-    return Promise.all(properties.map((p) => toFeaturedProperty(p, this.readUrl)));
+    const publicSlugs = await propertyPublicSlugs(this.dataSource, properties.map((p) => p.id));
+    return Promise.all(
+      properties.map((p) => toFeaturedProperty(p, this.readUrl, publicSlugs.get(p.id))),
+    );
   }
 
   /** Home page: curated published projects, else the newest published ones. */

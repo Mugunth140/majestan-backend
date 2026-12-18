@@ -97,6 +97,10 @@ const LIVE_PROPERTY =
  * a useful page (it is all most areas outside Coimbatore have); only empty pages are held back.
  */
 const MIN_INDEXABLE_LISTINGS = 1;
+// Rent pages with one or two listings were left "Crawled - currently not indexed"
+// (Search Console, 2026-12-18): rent pages need as many as the road/use hubs.
+const minListings = (rent: boolean) =>
+  rent ? MIN_HUB_LISTINGS : MIN_INDEXABLE_LISTINGS;
 /** A published project with an available unit for sale or rent, as listing pages show them. */
 const liveProject = (mode: 'sale' | 'rent') =>
   `p.status IN ('published','booked') AND EXISTS(SELECT 1 FROM project_units u WHERE u.project_id=p.id AND (u.status='available' OR p.status='booked') AND u.listing_mode='${mode}')`;
@@ -1244,7 +1248,6 @@ export class SeoEngineService {
       if (!known.length) road = null;
     }
     if (locSlug && !sub && !road) return null;
-    const hub = Boolean(road || useHub);
     return {
       inventory_kind: 'property',
       transaction_intent: resale ? 'resale' : match[3] === 'rent' ? 'rent' : 'buy',
@@ -1259,7 +1262,7 @@ export class SeoEngineService {
       ...(useHub ? { property_use: useHub.use } : {}),
       bedrooms: bhk ? Number(bhk[1]) : sizeStep?.bedrooms ?? null,
       size_step: sizeStep,
-      minimum_active_listings: hub ? MIN_HUB_LISTINGS : MIN_INDEXABLE_LISTINGS,
+      minimum_active_listings: minListings(renting),
       thin_content_guard_enabled: true,
       pinned_indexable: false,
       auto_stats_faqs: true,
@@ -2699,7 +2702,11 @@ export class SeoEngineService {
         WHERE ${liveProject(mode)} GROUP BY p.city,p.project_type`;
         }).join('\n')}`);
       const automatic = groups
-        .filter((g: any) => Number(g.total) >= MIN_INDEXABLE_LISTINGS && TYPE_SLUGS[g.property_type])
+        .filter(
+          (g: any) =>
+            Number(g.total) >= minListings(g.listing_type === 'Rent') &&
+            TYPE_SLUGS[g.property_type],
+        )
         .map(
           (g: any) =>
             `/${TYPE_SLUGS[g.property_type]}-for-${g.listing_type === 'Rent' ? 'rent' : 'sale'}-in-${g.locality_name ? slug(localityLabel(g.locality_name, g.city)) + '-' : ''}${slug(g.city)}`,

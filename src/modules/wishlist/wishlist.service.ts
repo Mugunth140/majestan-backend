@@ -1,3 +1,4 @@
+import { propertyPublicSlugs } from '../properties/utils/public-slug.util';
 import {
   BadRequestException,
   Injectable,
@@ -193,9 +194,10 @@ export class WishlistService {
       where: { id: In(ids), ...LIVE_PROPERTY },
       relations: FEATURED_PROPERTY_RELATIONS,
     });
+    const publicSlugs = await propertyPublicSlugs(this.dataSource, ids);
     const cards = await Promise.all(
       properties.map(async (p): Promise<WishlistCard> => {
-        const f = await toFeaturedProperty(p, this.readUrl);
+        const f = await toFeaturedProperty(p, this.readUrl, publicSlugs.get(p.id));
         return {
           id: p.id,
           title: f.propertyName || `Property #${p.id}`,

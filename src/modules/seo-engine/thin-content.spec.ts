@@ -45,9 +45,9 @@ describe('listing pages in every city', () => {
     query: jest.fn(async (sql: string, args: any[]) => (sql.includes('FROM cities') ? cities : subs[args[0]] ?? [])),
   } as any);
 
-  it('indexes a page with a single listing', async () => {
+  it('indexes a sale page with a single listing and a rent page from three', async () => {
     const rule = await svc().inferRule('/independent-houses-for-rent-in-saravanampatti-coimbatore');
-    expect(rule).toMatchObject({ minimum_active_listings: 1, transaction_intent: 'rent', locality_name: 'Saravanampatti' });
+    expect(rule).toMatchObject({ minimum_active_listings: 3, transaction_intent: 'rent', locality_name: 'Saravanampatti' });
     expect((await svc().inferRule('/villas-for-sale-in-bangalore'))?.minimum_active_listings).toBe(1);
   });
 

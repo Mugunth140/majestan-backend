@@ -9,6 +9,7 @@ import {
 } from './dto/property-search.dto';
 import { StorageService } from '../storage/storage.service';
 import { toProjectListItem } from '../projects/projects.service';
+import { propertyPublicSlugs } from './utils/public-slug.util';
 
 const PROJECT_TYPES = ['apartment', 'villa', 'plot'];
 const place = (value: string) =>
@@ -209,6 +210,10 @@ export class PropertyListingsService {
         : [],
     ]);
     const items = new Map<string, Record<string, unknown>>();
+    const publicSlugs = await propertyPublicSlugs(
+      this.dataSource,
+      properties.map((p) => p.id),
+    );
     for (const property of properties) {
       const images = this.storage.resolveImageUrls(
         (await property.propertyImages) ?? [],
@@ -218,7 +223,7 @@ export class PropertyListingsService {
         listingKind: 'property',
         images,
         propertyImages: images,
-        canonicalSlug: property.slug || null,
+        canonicalSlug: publicSlugs.get(property.id) || property.slug || null,
       });
     }
     for (const project of projects) {

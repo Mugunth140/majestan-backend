@@ -26,6 +26,7 @@ function setup() {
   };
   const projectRepo = { exist: jest.fn(), createQueryBuilder: jest.fn() };
   const dataSource = {
+    query: jest.fn(async () => []),
     getRepository: jest.fn((entity) =>
       entity === SavedListing
         ? saved

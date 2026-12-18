@@ -355,6 +355,9 @@ describe('Combined property and project listings', () => {
       .mockResolvedValueOnce([
         { kind: 'project', id: 7 },
         { kind: 'property', id: 7 },
+      ])
+      .mockResolvedValueOnce([
+        { property_id: 7, public_path: '/moved-apartment-ap7' },
       ]);
     jest
       .spyOn(SelectQueryBuilder.prototype, 'getMany')
@@ -393,6 +396,9 @@ describe('Combined property and project listings', () => {
       ['property', 7],
     ]);
     expect((result.items[0]?.project as any).ranges.minPrice).toBe(9000000);
+    // Cards link the SEO public path, not the raw slug it was moved from.
+    expect(result.items[1]?.canonicalSlug).toBe('moved-apartment-ap7');
+    expect(result.items[0]?.canonicalSlug).toBe('apartment-project');
     const [sql, params] = databaseQuery.mock.calls[1];
     expect(sql).toContain('UNION ALL');
     expect(sql).toContain('sort_value IS NULL ASC, sort_value ASC');

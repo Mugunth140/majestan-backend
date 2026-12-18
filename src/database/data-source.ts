@@ -1,6 +1,7 @@
 import { PropertyPetFriendly1786700000000 } from './migrations/1786700000000-PropertyPetFriendly';
 import { PropertyDrainageFacility1786900000000 } from './migrations/1786900000000-PropertyDrainageFacility';
 import { NoindexPhotoSubpages1787000000000 } from './migrations/1787000000000-NoindexPhotoSubpages';
+import { ListingSizeInTitles1787300000000 } from './migrations/1787300000000-ListingSizeInTitles';
 import { AddHeroMobilePlacement1787100000000 } from './migrations/1787100000000-AddHeroMobilePlacement';
 import { ResaleListingTemplates1787200000000 } from './migrations/1787200000000-ResaleListingTemplates';
 import { PropertyUploadAttribution1786600000000 } from './migrations/1786600000000-PropertyUploadAttribution';
@@ -94,6 +95,7 @@ export default new DataSource({
     NoindexPhotoSubpages1787000000000,
     AddHeroMobilePlacement1787100000000,
     ResaleListingTemplates1787200000000,
+    ListingSizeInTitles1787300000000,
     PropertyDrainageFacility1786900000000,
     PropertyPetFriendly1786700000000,
     PropertyUploadAttribution1786600000000,

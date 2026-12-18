@@ -110,6 +110,7 @@ import { StorageService } from '../storage/storage.service';
 import { mapFloorPlanFiles } from './floor-plan-files';
 import { SearchService } from '../search/search.service';
 import { rentUseHub, roadSql, roadVariants } from './utils/rent-hubs.util';
+import { applyPublicSlugs } from './utils/public-slug.util';
 
 @Injectable()
 export class PropertiesService {
@@ -411,7 +412,7 @@ export class PropertiesService {
             const images = await p.propertyImages;
             return { ...p, propertyImages: this.storageService.resolveImageUrls(images || []), images: this.storageService.resolveImageUrls(images || []), canonicalSlug: p.slug ? p.slug : null };
           }));
-          return { items: mappedItems as any, total: meili.total, page: query.page || 1, limit: query.limit || 14 };
+          return { items: (await applyPublicSlugs(this.dataSource, mappedItems, 'canonicalSlug')) as any, total: meili.total, page: query.page || 1, limit: query.limit || 14 };
         }
         // No Meili hits (e.g. stale or not-yet-built index) — fall through to
         // the DB search below instead of returning an empty page.
@@ -452,7 +453,12 @@ export class PropertiesService {
       };
     }));
 
-    return { items: mappedItems as any, total, page, limit };
+    return {
+      items: (await applyPublicSlugs(this.dataSource, mappedItems, 'canonicalSlug')) as any,
+      total,
+      page,
+      limit,
+    };
   }
 
   async details(propertyType: string, id: number): Promise<Record<string, unknown>> {
