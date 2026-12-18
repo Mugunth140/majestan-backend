@@ -1,4 +1,4 @@
-import { propertyPublicSlugs } from '../properties/utils/public-slug.util';
+import { projectPublicSlugs, propertyPublicSlugs } from '../properties/utils/public-slug.util';
 import {
   BadRequestException,
   Injectable,
@@ -226,6 +226,10 @@ export class WishlistService {
       .where('p.id IN (:...ids)', { ids })
       .andWhere('p.status = :status', { status: ProjectStatus.PUBLISHED })
       .getMany();
+    const projectSlugs = await projectPublicSlugs(
+      this.dataSource,
+      projects.map((p) => p.id),
+    );
     const cards = await Promise.all(
       projects.map(async (project): Promise<WishlistCard> => {
         const item = toProjectListItem(
@@ -236,7 +240,7 @@ export class WishlistService {
         return {
           id: project.id,
           title: item.name,
-          canonicalSlug: (item.canonicalSlug || item.slug || '').replace(
+          canonicalSlug: (projectSlugs.get(project.id) || item.canonicalSlug || item.slug || '').replace(
             /^\/+/,
             '',
           ),

@@ -1677,8 +1677,12 @@ export class SeoEngineService {
       transaction_display: intent === 'rent' ? 'Rent' : 'Sale',
       property_type_schema: typeSchema[type] || 'Place',
     });
-    locality = entity.locality || locality;
     const city = target?.city || rule?.city_name || 'Coimbatore';
+    // Localities stored with their city ("Devanahalli, Bangalore") printed
+    // "Devanahalli, Bangalore, Bangalore" through {Location}.
+    locality = entity.locality || locality;
+    if (locality) locality = localityLabel(locality, city);
+    if (locality && slug(locality) === slug(city)) locality = '';
     // Rent listing titles are often the owner's name; templates use a
     // privacy-safe name built from the listing instead.
     const rentName =
@@ -2513,6 +2517,21 @@ export class SeoEngineService {
       ? org.sameAs.map((url: string) => String(url).trim()).filter(Boolean)
       : [];
     const sameAs = profiles.length ? profiles : ORGANIZATION_PROFILES;
+    let cities: { city_name: string }[] = [];
+    try {
+      cities = await this.db.query(
+        'SELECT city_name FROM cities WHERE is_active=1 ORDER BY id',
+      );
+    } catch {
+      // The office city alone is still a valid areaServed.
+    }
+    const areaServed = [
+      ...new Set(
+        [org.addressLocality, ...cities.map((c) => c.city_name)]
+          .map((name) => String(name ?? '').trim())
+          .filter(Boolean),
+      ),
+    ];
     return {
       '@context': 'https://schema.org',
       '@type': ['Organization', 'RealEstateAgent'],
@@ -2524,8 +2543,10 @@ export class SeoEngineService {
       telephone: org.telephone,
       email: org.email || 'info@majestanrealty.com',
       openingHours: org.openingHours || 'Mo-Sa 09:00-18:00',
-      ...(org.addressLocality
-        ? { areaServed: { '@type': 'City', name: org.addressLocality } }
+      // Every city the site lists, not just the office's: Chennai and
+      // Bangalore pages carried an organisation serving only Coimbatore.
+      ...(areaServed.length
+        ? { areaServed: areaServed.map((name) => ({ '@type': 'City', name })) }
         : {}),
       sameAs,
       address: {

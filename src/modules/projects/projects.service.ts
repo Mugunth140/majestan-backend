@@ -1,3 +1,4 @@
+import { applyPublicSlugs } from '../properties/utils/public-slug.util';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, Not } from 'typeorm';
@@ -67,7 +68,12 @@ export class ProjectsService {
       const units = this.resolveUnitUrls((await project.units) ?? []);
       items.push(toProjectListItem(project, units, this.readUrl));
     }
-    return { items, total, page, limit };
+    return {
+      items: await applyPublicSlugs(this.projectRepository.manager, items, 'canonicalSlug', 'project'),
+      total,
+      page,
+      limit,
+    };
   }
 
   async detailsBySlug(slug: string) {

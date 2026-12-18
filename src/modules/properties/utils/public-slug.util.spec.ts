@@ -10,16 +10,16 @@ describe('propertyPublicSlugs', () => {
   });
 
   it('maps each property to its public path without the slash', async () => {
-    const d = db([{ property_id: 642, public_path: '/industrial-shed-for-rent-in-vellanaipatti-coimbatore-is642' }]);
+    const d = db([{ id: 642, public_path: '/industrial-shed-for-rent-in-vellanaipatti-coimbatore-is642' }]);
     const slugs = await propertyPublicSlugs(d, [642, 642, 7]);
     expect(slugs.get(642)).toBe('industrial-shed-for-rent-in-vellanaipatti-coimbatore-is642');
-    expect(d.query.mock.calls[0][1]).toEqual([642, 7]);
+    expect((d.query.mock.calls[0] as unknown[])[1]).toEqual(['property', 642, 7]);
   });
 });
 
 describe('applyPublicSlugs', () => {
   it('replaces moved listings and keeps the rest', async () => {
-    const d = db([{ property_id: 1, public_path: '/new-path-ap1' }]);
+    const d = db([{ id: 1, public_path: '/new-path-ap1' }]);
     const items = await applyPublicSlugs(
       d,
       [

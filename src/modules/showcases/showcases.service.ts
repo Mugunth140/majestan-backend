@@ -1,4 +1,4 @@
-import { propertyPublicSlugs } from '../properties/utils/public-slug.util';
+import { applyPublicSlugs, propertyPublicSlugs } from '../properties/utils/public-slug.util';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
 import { Brackets, DataSource, In, Repository } from 'typeorm';
@@ -204,7 +204,7 @@ export class ShowcasesService {
       const units = ((await project.units) ?? []) as any[];
       items.push(toProjectListItem(project, units, this.readUrl));
     }
-    return items;
+    return applyPublicSlugs(this.dataSource, items, 'canonicalSlug', 'project');
   }
 
   private loadProperties(ids: number[], relations: string[] = ['propertyImages']) {

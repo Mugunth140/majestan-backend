@@ -9,7 +9,7 @@ import {
 } from './dto/property-search.dto';
 import { StorageService } from '../storage/storage.service';
 import { toProjectListItem } from '../projects/projects.service';
-import { propertyPublicSlugs } from './utils/public-slug.util';
+import { projectPublicSlugs, propertyPublicSlugs } from './utils/public-slug.util';
 
 const PROJECT_TYPES = ['apartment', 'villa', 'plot'];
 const place = (value: string) =>
@@ -214,6 +214,10 @@ export class PropertyListingsService {
       this.dataSource,
       properties.map((p) => p.id),
     );
+    const projectSlugs = await projectPublicSlugs(
+      this.dataSource,
+      projects.map((p) => p.id),
+    );
     for (const property of properties) {
       const images = this.storage.resolveImageUrls(
         (await property.propertyImages) ?? [],
@@ -239,12 +243,13 @@ export class PropertyListingsService {
           : units,
         (key) => this.storage.generateReadUrl(key),
       );
+      const canonicalSlug = projectSlugs.get(project.id) || project.canonicalSlug;
       items.set(`project:${project.id}`, {
         id: project.id,
         propertyType: project.projectType,
-        canonicalSlug: project.canonicalSlug,
+        canonicalSlug,
         listingKind: 'project',
-        project: { ...card, listingType: renting ? 'Rent' : 'Sell' },
+        project: { ...card, canonicalSlug, listingType: renting ? 'Rent' : 'Sell' },
       });
     }
     return {

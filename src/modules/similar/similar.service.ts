@@ -1,4 +1,4 @@
-import { propertyPublicSlugs } from '../properties/utils/public-slug.util';
+import { applyPublicSlugs, propertyPublicSlugs } from '../properties/utils/public-slug.util';
 import { Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, Not } from 'typeorm';
@@ -196,11 +196,12 @@ export class SimilarService {
       await Promise.all(candidates.map(traits)),
       PROJECT_CRITERIA,
     );
-    return Promise.all(
+    const cards = await Promise.all(
       ranked.map(async ({ item, matches }) => {
         const project = byId.get(item.id)!;
         return { ...toProjectListItem(project, await unitsOf(project), this.readUrl), matches };
       }),
     );
+    return applyPublicSlugs(this.dataSource, cards, 'canonicalSlug', 'project');
   }
 }

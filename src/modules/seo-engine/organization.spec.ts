@@ -16,7 +16,22 @@ describe('organization schema', () => {
     const org: any = await serviceWith({ addressLocality: 'Coimbatore' }).organization();
     expect(org.sameAs).toContain('https://www.youtube.com/@MajestanRealty');
     expect(org.openingHours).toBe('Mo-Sa 09:00-18:00');
-    expect(org.areaServed).toEqual({ '@type': 'City', name: 'Coimbatore' });
+    expect(org.areaServed).toEqual([{ '@type': 'City', name: 'Coimbatore' }]);
+  });
+
+  it('serves every active city, the office city first', async () => {
+    const service = new SeoEngineService({
+      query: jest.fn(async () => [
+        { city_name: 'Coimbatore' },
+        { city_name: 'Chennai' },
+        { city_name: 'Bangalore' },
+      ]),
+    } as any);
+    jest
+      .spyOn(service, 'technical' as any)
+      .mockResolvedValue({ settings: { organization: { addressLocality: 'Coimbatore' } } } as never);
+    const org: any = await service.organization();
+    expect(org.areaServed.map((c: any) => c.name)).toEqual(['Coimbatore', 'Chennai', 'Bangalore']);
   });
 
   it('uses admin profiles, ignoring blank lines', async () => {

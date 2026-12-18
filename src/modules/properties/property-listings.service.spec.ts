@@ -187,9 +187,10 @@ describe('Combined property and project listings', () => {
   it('returns booked projects with unchanged prices and configurations on /projects', async () => {
     const project = {id:1, name:'Booked Project', status:'booked', projectType:'apartment', units: [{id:2,status:'sold',price:'5000000',bedrooms:3,builtupAreaSqft:'1400'}]};
     jest.spyOn(SelectQueryBuilder.prototype,'getManyAndCount').mockResolvedValueOnce([[project as any],1]);
+    jest.spyOn(dataSource.getRepository(Project).manager,'query').mockResolvedValueOnce([{id:1,public_path:'/booked-project-coimbatore-pa0001'}]);
     const api = new ProjectsService(dataSource.getRepository(Project), {generateReadUrl: (key:string)=>key} as any);
     const result = await api.list({} as any);
-    expect(result.items[0]).toMatchObject({name:'Booked Project',status:'booked',ranges:{minPrice:5000000,bhk:[3]}});
+    expect(result.items[0]).toMatchObject({name:'Booked Project',status:'booked',canonicalSlug:'booked-project-coimbatore-pa0001',ranges:{minPrice:5000000,bhk:[3]}});
   });
   it.each(['archived','available'])('keeps the CRM %s section distinct from Sold/Rented archival', async statusFilter => {
     let sql='';
@@ -321,7 +322,8 @@ describe('Combined property and project listings', () => {
     const databaseQuery = jest
       .spyOn(dataSource, 'query')
       .mockResolvedValueOnce([{ total: 1 }])
-      .mockResolvedValueOnce([{ kind: 'project', id: 7 }]);
+      .mockResolvedValueOnce([{ kind: 'project', id: 7 }])
+      .mockResolvedValueOnce([]);
     jest
       .spyOn(SelectQueryBuilder.prototype, 'getMany')
       .mockResolvedValueOnce([
@@ -357,7 +359,10 @@ describe('Combined property and project listings', () => {
         { kind: 'property', id: 7 },
       ])
       .mockResolvedValueOnce([
-        { property_id: 7, public_path: '/moved-apartment-ap7' },
+        { id: 7, public_path: '/moved-apartment-ap7' },
+      ])
+      .mockResolvedValueOnce([
+        { id: 7, public_path: '/apartment-project-coimbatore-pa0007' },
       ]);
     jest
       .spyOn(SelectQueryBuilder.prototype, 'getMany')
@@ -397,8 +402,9 @@ describe('Combined property and project listings', () => {
     ]);
     expect((result.items[0]?.project as any).ranges.minPrice).toBe(9000000);
     // Cards link the SEO public path, not the raw slug it was moved from.
-    expect(result.items[1]?.canonicalSlug).toBe('moved-apartment-ap7');
-    expect(result.items[0]?.canonicalSlug).toBe('apartment-project');
+    expect((result.items[1] as any)?.canonicalSlug).toBe('moved-apartment-ap7');
+    expect((result.items[0] as any)?.canonicalSlug).toBe('apartment-project-coimbatore-pa0007');
+    expect(((result.items[0] as any)?.project as any).canonicalSlug).toBe('apartment-project-coimbatore-pa0007');
     const [sql, params] = databaseQuery.mock.calls[1];
     expect(sql).toContain('UNION ALL');
     expect(sql).toContain('sort_value IS NULL ASC, sort_value ASC');
