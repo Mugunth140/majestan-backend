@@ -5,7 +5,6 @@ import {
   isInventorySlugPath,
   intentWhere,
   renderTemplate,
-  filterKey,
   priceLabel,
   TYPE_SLUGS,
   TYPE_LABELS,
@@ -50,28 +49,6 @@ describe('SEO routing and intent boundaries', () => {
     expect(() => pathValue('/' + 'a'.repeat(512))).toThrow();
     expect(pathValue('/projects/coimbatore/saravanampatti/test/')).toBe(
       '/projects/coimbatore/saravanampatti/test',
-    );
-  });
-  it('does not collide city-wide rules through SQL NULL uniqueness', () => {
-    expect(
-      filterKey({
-        inventory_kind: 'property',
-        transaction_intent: 'buy',
-        city_id: 2,
-      }),
-    ).toBe('property:buy:all:2:0:0');
-    expect(
-      filterKey({
-        inventory_kind: 'property',
-        transaction_intent: 'rent',
-        city_id: 2,
-      }),
-    ).not.toBe(
-      filterKey({
-        inventory_kind: 'property',
-        transaction_intent: 'buy',
-        city_id: 2,
-      }),
     );
   });
   it('renders known variables with safe unknown fallbacks', () =>

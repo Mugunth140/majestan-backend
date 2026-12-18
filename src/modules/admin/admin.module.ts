@@ -11,7 +11,6 @@ import { AdminAmenitiesModule } from './amenities/admin-amenities.module';
 import { AdminFurnishingItemsModule } from './furnishing-items/admin-furnishing-items.module';
 import { AdminUtilitiesModule } from './utilities/admin-utilities.module';
 import { AdminSeoModule } from './seo/admin-seo.module';
-import { ListingPageSeoModule } from './listing-page-seo/listing-page-seo.module';
 import { AdminProjectsModule } from './projects/admin-projects.module';
 import { AdminBuildersModule } from './builders/admin-builders.module';
 import { AdminAdsModule } from './ads/admin-ads.module';
@@ -31,7 +30,6 @@ import { AdminShowcasesModule } from './showcases/admin-showcases.module';
     AdminFurnishingItemsModule,
     AdminUtilitiesModule,
     AdminSeoModule,
-    ListingPageSeoModule,
     AdminProjectsModule,
     AdminBuildersModule,
     AdminAdsModule,

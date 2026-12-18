@@ -6,6 +6,7 @@ import { SeoCommandCenter1784600000000 } from '../src/database/migrations/178460
 import { SeoSaleRentTemplates1784700000000 } from '../src/database/migrations/1784700000000-SeoSaleRentTemplates';
 import { SeoFieldProvisioning1784800000000 } from '../src/database/migrations/1784800000000-SeoFieldProvisioning';
 import { SeoEngineService } from '../src/modules/seo-engine/seo-engine.service';
+import { slug, TYPE_SLUGS } from '../src/modules/seo-engine/seo-utils';
 async function verify() {
   await source.initialize();
   const database = 'majestan_seo_engine_verify_' + Date.now();
@@ -20,7 +21,6 @@ async function verify() {
       'sublocations',
       'property_seo',
       'project_seo',
-      'listing_page_seo',
       'seo_metadata',
       'property_details',
       'property_locations',
@@ -64,55 +64,21 @@ async function verify() {
         )
         .digest('hex');
     const before = await inventoryHash();
-    const city = (
-      await db.query("SELECT id FROM cities WHERE city_name='Coimbatore'")
-    )[0].id;
+    // Listing pages are automatic: SEO comes from live inventory, never a saved rule.
     const totals: Record<string, number> = {};
     for (const intent of ['buy', 'rent']) {
-      const config = await service.saveListing(
-        {
-          inventory_kind: 'property',
-          transaction_intent: intent,
-          property_type: 'apartment',
-          city_id: city,
-          public_path: '/verification-' + intent,
-          meta_title: 'SEO verification ' + intent,
-          h1: 'Verification listings',
-          intro_content: 'Real inventory for verification.',
-          bottom_content: 'Locality facts.',
-          locality_faqs: [
-            {
-              question: 'What is listed?',
-              answer: 'Current matching inventory.',
-            },
-          ],
-          revision: 0,
-          minimum_active_listings: 1000,
-          thin_content_guard_enabled: true,
-          auto_stats_faqs: true,
-        },
-        42,
-      );
-      const seo = await service.resolve('/verification-' + intent);
+      const path = `/apartments-for-${intent === 'rent' ? 'rent' : 'sale'}-in-coimbatore`;
+      const seo = await service.resolve(path);
       totals[intent] = seo.stats.total;
-      assert.equal(seo.meta_title, 'SEO verification ' + intent);
-      assert.equal(seo.robots_index, false);
-      assert(seo.json_ld['@graph'].some((s: any) => s['@type'] === 'FAQPage'));
-      await assert.rejects(
-        service.saveConfig(
-          config.config_key,
-          { ...config, revision: 0, meta_title: 'Stale update' },
-          42,
-        ),
-      );
-      const pinned = await service.saveConfig(
-        config.config_key,
-        { ...config, revision: config.revision, meta_title: 'Changed title' },
-        42,
-      );
+      assert.equal(seo.scope, 'listing');
+      assert.equal(seo.config_key, undefined);
+      assert.match(seo.meta_title, /^Apartments for (Sale|Rent) in Coimbatore/);
       assert.equal(
-        (await service.resolve('/verification-' + intent)).meta_title,
-        'Changed title',
+        seo.json_ld['@graph'].some((s: any) => s['@type'] === 'FAQPage'),
+        seo.faqs.length > 0,
+      );
+      await assert.rejects(
+        service.saveConfig('listing:verification-' + intent, { public_path: path, revision: 0 }, 42),
       );
     }
     const broad = (
@@ -125,18 +91,18 @@ async function verify() {
     await service.saveRedirect(
       {
         source_path: '/verification-old',
-        destination_path: '/verification-buy',
+        destination_path: '/apartments-for-sale-in-coimbatore',
       },
       42,
     );
     assert.equal(
       (await service.resolve('/verification-old')).redirect,
-      '/verification-buy',
+      '/apartments-for-sale-in-coimbatore',
     );
     await assert.rejects(
       service.saveRedirect(
         {
-          source_path: '/verification-buy',
+          source_path: '/apartments-for-sale-in-coimbatore',
           destination_path: '/verification-old',
         },
         42,
@@ -387,17 +353,6 @@ async function verify() {
         ),
       );
     }
-    const listing = (await service.listingPages()).find(
-      (r: any) => r.transaction_intent === 'buy',
-    );
-    await service.saveListing(
-      { ...listing, show_live_market_snapshot: false },
-      42,
-    );
-    assert.equal(
-      (await service.resolve('/verification-buy')).show_live_market_snapshot,
-      false,
-    );
     const rentalUnit = (
       await db.query(
         "SELECT u.id,u.project_id,p.city,p.project_type FROM project_units u JOIN projects p ON p.id=u.project_id WHERE p.status='published' AND u.status='available' LIMIT 1",
@@ -408,38 +363,17 @@ async function verify() {
         "UPDATE project_units SET listing_mode='rent',monthly_rent=45000,bedrooms=4,builtup_area_sqft=1000 WHERE id=?",
         [rentalUnit.id],
       );
-      const cityId = (
-        await db.query(
-          'SELECT id FROM cities WHERE LOWER(city_name)=LOWER(?)',
-          [rentalUnit.city],
-        )
-      )[0].id;
       const unitsBefore = JSON.stringify(
         await db.query(
           'SELECT * FROM project_units WHERE project_id=? ORDER BY id',
           [rentalUnit.project_id],
         ),
       );
-      await service.saveListing(
-        {
-          inventory_kind: 'project',
-          transaction_intent: 'rent',
-          project_type: rentalUnit.project_type,
-          city_id: cityId,
-          bedrooms: '4+',
-          public_path: '/verification-project-rent',
-          meta_title: 'Project rental listings',
-          h1: 'Project rental listings',
-          minimum_active_listings: 0,
-          thin_content_guard_enabled: false,
-        },
-        42,
+      // The automatic rent page counts the project's rent units.
+      const rent = await service.resolve(
+        `/${TYPE_SLUGS[rentalUnit.project_type]}-for-rent-in-${slug(rentalUnit.city)}`,
       );
-      const rent = await service.resolve('/verification-project-rent');
-      assert.equal(rent.stats.total, 1);
-      assert.equal(rent.stats.min_price, 45000);
-      assert.equal(rent.stats.max_price, 45000);
-      assert.equal(rent.stats.average_price_sqft, 45);
+      assert.match(rent.faqs[0].answer, /new project/);
       assert.equal(
         JSON.stringify(
           await db.query(
@@ -456,7 +390,7 @@ async function verify() {
       {
         revision: saved.revision,
         expired_redirect_policy: 'keep_live_sold_banner',
-        redirect_target_path: '/verification-buy',
+        redirect_target_path: '/apartments-for-sale-in-coimbatore',
         schema_overrides: {
           '@type': 'RealEstateListing',
           offers: {
@@ -494,7 +428,7 @@ async function verify() {
       {
         revision: saved.revision,
         expired_redirect_policy: 'redirect_to_locality',
-        redirect_target_path: '/verification-buy',
+        redirect_target_path: '/apartments-for-sale-in-coimbatore',
       },
       42,
     );

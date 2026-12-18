@@ -32,7 +32,6 @@ import {
   SECTION_TEXT_FIELDS,
 } from './seo-fields';
 import {
-  filterKey,
   hydrate,
   urlOnlyConfig,
   AUTO_ONLY_PROPERTY,
@@ -156,7 +155,7 @@ export class SeoEngineService {
   }
 
   async configs(scope: string) {
-    if (!['page', 'template', 'technical', 'listing'].includes(scope))
+    if (!['page', 'template', 'technical'].includes(scope))
       throw new BadRequestException('Invalid scope');
     return (
       await this.db.query(
@@ -532,6 +531,8 @@ export class SeoEngineService {
     actor: number,
     manager?: EntityManager,
   ) {
+    if (key.split(':')[0] === 'listing')
+      throw new BadRequestException('Listing pages are automatic');
     if (manager) return this.persistConfig(manager, key, body, actor);
     const saved = await this.db.transaction((m) =>
       this.persistConfig(m, key, body, actor),
@@ -662,16 +663,11 @@ export class SeoEngineService {
       );
     const scope = existing?.scope || key.split(':')[0];
     if (
-      ![
-        'project',
-        'property',
-        'listing',
-        'page',
-        'template',
-        'technical',
-      ].includes(scope)
+      !['project', 'property', 'page', 'template', 'technical'].includes(scope)
     )
-      throw new BadRequestException('Invalid scope');
+      throw new BadRequestException(
+        scope === 'listing' ? 'Listing pages are automatic' : 'Invalid scope',
+      );
     body = normalizeSeoInput(body, existing || { scope });
     validateSeoFields(body, scope);
     const data = this.validateConfig(body);
@@ -809,9 +805,8 @@ export class SeoEngineService {
         throw new ConflictException('This is a reserved public route');
     }
     if (existing) {
-      const listing = scope === 'listing' ? await this.one('SELECT * FROM seo_listing_pages WHERE seo_config_id=?', [existing.id], m) : null;
       await m.query('INSERT INTO seo_config_versions (config_key,revision,snapshot,actor_id) VALUES (?,?,?,?)',
-        [key, existing.revision, JSON.stringify({ config: existing, listing }), actor]);
+        [key, existing.revision, JSON.stringify({ config: existing }), actor]);
     }
     data.updated_by_crm_id = actor;
     try {
@@ -886,166 +881,7 @@ export class SeoEngineService {
     if (Number(revision) !== Number(current.revision)) throw new ConflictException('Reload before restoring this SEO');
     // Route identity belongs to the current record; only its editable fields are restored.
     const body = { ...snapshot.config, config_key: key, revision, public_path: current.public_path };
-    if (snapshot.listing) {
-      return this.saveListing({ ...body, ...snapshot.listing, listing_id: snapshot.listing.id,
-        revision, public_path: current.public_path, locality_faqs: json(snapshot.listing.faqs, []) }, actor);
-    }
     return this.saveConfig(key, body, actor);
-  }
-
-  async listingPages() {
-    return (
-      await this.db
-        .query(`SELECT c.*, l.id AS listing_id,l.transaction_intent,l.inventory_kind,l.property_type,l.project_type,l.city_id,l.sublocation_id,l.bedrooms,l.filter_key,l.intro_content,l.bottom_content,l.faqs AS locality_faqs,l.auto_stats_faqs,l.thin_content_guard_enabled,l.minimum_active_listings,l.pinned_indexable,l.show_live_market_snapshot,ct.city_name,s.locality_name
-      FROM seo_listing_pages l JOIN seo_configs c ON c.id=l.seo_config_id JOIN cities ct ON ct.id=l.city_id LEFT JOIN sublocations s ON s.id=l.sublocation_id ORDER BY c.updated_at DESC`)
-    ).map((r) => ({ ...hydrate(r), locality_faqs: json(r.locality_faqs, []) }));
-  }
-
-  async saveListing(body: any, actor: number) {
-    body = { ...body };
-    if (body.property_or_project_type !== undefined)
-      body[
-        body.inventory_kind === 'project' ? 'project_type' : 'property_type'
-      ] = body.property_or_project_type;
-    if (body.property_type === 'independent_house')
-      body.property_type = 'individual_portion';
-    if (body.bedrooms === '4+') body.bedrooms = 4;
-    const rule: any = {};
-    rule.transaction_intent = body.transaction_intent;
-    rule.inventory_kind = body.inventory_kind;
-    if (
-      !['buy', 'rent'].includes(rule.transaction_intent) ||
-      !['property', 'project'].includes(rule.inventory_kind)
-    )
-      throw new BadRequestException('Choose a valid intent and inventory');
-    rule.property_type =
-      rule.inventory_kind === 'property' ? body.property_type || null : null;
-    rule.project_type =
-      rule.inventory_kind === 'project' ? body.project_type || null : null;
-    if (rule.property_type && !PROPERTY_TYPES.includes(rule.property_type))
-      throw new BadRequestException('Invalid property type');
-    if (
-      rule.project_type &&
-      !['apartment', 'villa', 'plot'].includes(rule.project_type)
-    )
-      throw new BadRequestException('Invalid project type');
-    rule.city_id = Number(body.city_id);
-    rule.sublocation_id = body.sublocation_id
-      ? Number(body.sublocation_id)
-      : null;
-    rule.bedrooms = body.bedrooms ? Number(body.bedrooms) : null;
-    if (
-      rule.bedrooms &&
-      (!Number.isInteger(rule.bedrooms) ||
-        rule.bedrooms < 1 ||
-        rule.bedrooms > 20)
-    )
-      throw new BadRequestException('Invalid bedrooms');
-    if (!(await this.one('SELECT id FROM cities WHERE id=?', [rule.city_id])))
-      throw new BadRequestException('Choose a city');
-    if (
-      rule.sublocation_id &&
-      !(await this.one('SELECT id FROM sublocations WHERE id=? AND city_id=?', [
-        rule.sublocation_id,
-        rule.city_id,
-      ]))
-    )
-      throw new BadRequestException('Locality must belong to the city');
-    for (const key of ['intro_content', 'bottom_content']) {
-      if (
-        body[key] != null &&
-        (typeof body[key] !== 'string' || body[key].length > 100000)
-      )
-        throw new BadRequestException(`Invalid ${key}`);
-      rule[key] = body[key] || null;
-    }
-    rule.faqs = JSON.stringify(body.locality_faqs || []);
-    if (
-      !Array.isArray(body.locality_faqs || []) ||
-      (body.locality_faqs || []).some(
-        (f: any) => !f.question?.trim() || !f.answer?.trim(),
-      )
-    )
-      throw new BadRequestException('Invalid locality FAQs');
-    for (const key of [
-      'auto_stats_faqs',
-      'thin_content_guard_enabled',
-      'pinned_indexable',
-      'show_live_market_snapshot',
-    ]) {
-      if (body[key] !== undefined && ![true, false, 0, 1].includes(body[key]))
-        throw new BadRequestException(`Invalid ${key}`);
-      rule[key] = Boolean(body[key] ?? key !== 'pinned_indexable');
-    }
-    rule.minimum_active_listings = Number(body.minimum_active_listings ?? MIN_INDEXABLE_LISTINGS);
-    if (
-      !Number.isInteger(rule.minimum_active_listings) ||
-      rule.minimum_active_listings < 0 ||
-      rule.minimum_active_listings > 1000
-    )
-      throw new BadRequestException('Invalid inventory threshold');
-    rule.filter_key = filterKey(rule);
-    const existing = body.listing_id
-      ? await this.one(
-          'SELECT seo_config_id FROM seo_listing_pages WHERE id=?',
-          [body.listing_id],
-        )
-      : null;
-    if (body.listing_id && !existing)
-      throw new NotFoundException('Listing rule not found');
-    const key = existing
-      ? (
-          await this.one('SELECT config_key FROM seo_configs WHERE id=?', [
-            existing.seo_config_id,
-          ])
-        ).config_key
-      : `listing:${rule.filter_key}`;
-    if (!body.public_path)
-      throw new BadRequestException('A listing page needs a URL');
-    const saved = await this.db.transaction(async (m) => {
-      const config = await this.saveConfig(key, body, actor, m);
-      rule.seo_config_id = config.id;
-      const columns = Object.keys(rule);
-      try {
-        if (existing)
-          await m.query(
-            `UPDATE seo_listing_pages SET ${columns.map((c) => `\`${c}\`=?`).join(',')} WHERE id=?`,
-            [...columns.map((c) => rule[c]), body.listing_id],
-          );
-        else
-          await m.query(
-            `INSERT INTO seo_listing_pages (${columns.map((c) => `\`${c}\``).join(',')}) VALUES (${columns.map(() => '?').join(',')})`,
-            columns.map((c) => rule[c]),
-          );
-      } catch (e) {
-        if ((e as any).code === 'ER_DUP_ENTRY')
-          throw new ConflictException(
-            'A page already exists for these filters',
-          );
-        throw e;
-      }
-      return config;
-    });
-    this.routingCache = undefined;
-    this.listingCache.clear();
-    this.resaleCache = undefined;
-    await this.notifyIndexing(saved);
-    return saved;
-  }
-
-  async removeListing(id: number) {
-    const row = await this.one(
-      'SELECT seo_config_id FROM seo_listing_pages WHERE id=?',
-      [id],
-    );
-    if (!row) throw new NotFoundException('Listing rule not found');
-    await this.db.query('DELETE FROM seo_configs WHERE id=?', [
-      row.seo_config_id,
-    ]);
-    this.routingCache = undefined;
-    this.listingCache.clear();
-    this.resaleCache = undefined;
-    return { removed: true };
   }
 
   async redirects() {
@@ -1131,7 +967,7 @@ export class SeoEngineService {
       this.db
         .query(`SELECT c.public_path,c.scope,c.settings,p.status AS property_status,j.status AS project_status
         FROM seo_configs c LEFT JOIN properties p ON p.id=c.property_id LEFT JOIN projects j ON j.id=c.project_id
-        WHERE c.public_path IS NOT NULL AND c.scope IN ('property','project','listing')`),
+        WHERE c.public_path IS NOT NULL AND c.scope IN ('property','project')`),
     ]);
     const value = {
       redirects: collapseRedirects(redirects),
@@ -2735,13 +2571,6 @@ export class SeoEngineService {
       entries = [...configured.filter((row: any) => Number(row.robots_index) === 1), ...tools.map(path => ({ path }))];
     }
     else if (group === 'localities') {
-      const paths = new Set<string>(
-        (
-          await this.db.query(
-            "SELECT public_path FROM seo_configs WHERE scope='listing' AND public_path IS NOT NULL",
-          )
-        ).map((r: any) => r.public_path),
-      );
       const groups = await this.db
         .query(`SELECT p.city,p.property_type,p.listing_type,s.locality_name,COUNT(DISTINCT p.id) AS total
         FROM properties p JOIN property_locations pl ON pl.property_id=p.id JOIN sublocations s ON s.id=pl.location_id
@@ -2769,21 +2598,11 @@ export class SeoEngineService {
           (g: any) =>
             `/${TYPE_SLUGS[g.property_type]}-for-${g.listing_type === 'Rent' ? 'rent' : 'sale'}-in-${g.locality_name ? slug(localityLabel(g.locality_name, g.city)) + '-' : ''}${slug(g.city)}`,
         );
-      // Explicit rules can override an automatic page; resolve those below. A page can have both
-      // properties and projects, so list it once.
+      // A page can have both properties and projects, so list it once.
       const resale = (await this.resaleCombinations()).map((c) => c.path);
       const hubs = await this.rentHubPaths();
       for (const path of new Set<string>([...automatic, ...resale, ...hubs]))
-        if (!paths.has(path)) entries.push({ path });
-      for (const path of paths) {
-        const seo = await this.resolve(path);
-        if (seo && !seo.redirect && !seo.gone && seo.robots_index)
-          entries.push({
-            path,
-            canonical_url: seo.canonical_url,
-            canonical_type: seo.canonical_type,
-          });
-      }
+        entries.push({ path });
     } else throw new NotFoundException('Unknown sitemap');
     if (group === 'projects' || group.startsWith('properties-')) {
       const scope = group === 'projects' ? 'project' : 'property';

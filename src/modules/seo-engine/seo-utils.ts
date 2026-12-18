@@ -158,16 +158,6 @@ export function intentWhere(intent: string) {
     return `p.listing_type='Sell' AND ${resaleConditionSql('p.property_condition', 'p.transaction_type')}`;
   return intent === 'rent' ? "p.listing_type='Rent'" : "p.listing_type='Sell'";
 }
-export function filterKey(row: any) {
-  return [
-    row.inventory_kind,
-    row.transaction_intent,
-    row.property_type || row.project_type || 'all',
-    row.city_id,
-    row.sublocation_id || 0,
-    row.bedrooms || 0,
-  ].join(':');
-}
 export function xml(value: unknown) {
   return String(value ?? '').replace(
     /[<>&"']/g,

@@ -54,22 +54,32 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
  */
 export function listingCopy(f: ListingFacts): ListingCopy {
   const locality =
-    f.locality && f.locality.trim().toLowerCase() !== f.city.trim().toLowerCase()
+    f.locality &&
+    f.locality.trim().toLowerCase() !== f.city.trim().toLowerCase()
       ? f.locality.trim()
       : '';
   const place = locality ? `${locality}, ${f.city}` : f.city;
-  const word = f.intent === 'rent' ? 'Rent' : f.intent === 'resale' ? 'Resale' : 'Sale';
+  const word =
+    f.intent === 'rent' ? 'Rent' : f.intent === 'resale' ? 'Resale' : 'Sale';
   const rent = f.intent === 'rent';
   const type = f.typeLabel.toLowerCase();
   const phrase = [f.size, type].filter(Boolean).join(' ');
-  const heading = [f.size, f.typeLabel].filter(Boolean).join(' ') + ` for ${word} in ${place}`;
+  const heading =
+    [f.size, f.typeLabel].filter(Boolean).join(' ') +
+    ` for ${word} in ${place}`;
   const forPlace = `for ${word.toLowerCase()} in ${place}`;
   const priceNoun = rent ? 'monthly rent' : 'asking price';
   const hasRange =
-    f.pricedCount >= 2 && Number(f.minPrice) > 0 && Number(f.maxPrice) > Number(f.minPrice);
-  const range = hasRange ? `${priceLabel(f.minPrice)} to ${priceLabel(f.maxPrice)}` : '';
+    f.pricedCount >= 2 &&
+    Number(f.minPrice) > 0 &&
+    Number(f.maxPrice) > Number(f.minPrice);
+  const range = hasRange
+    ? `${priceLabel(f.minPrice)} to ${priceLabel(f.maxPrice)}`
+    : '';
   const hasSqft = f.sqftSamples >= 2 && Number(f.avgPriceSqft) > 0;
-  const sqft = hasSqft ? `₹${Math.round(Number(f.avgPriceSqft)).toLocaleString('en-IN')}` : '';
+  const sqft = hasSqft
+    ? `₹${Math.round(Number(f.avgPriceSqft)).toLocaleString('en-IN')}`
+    : '';
 
   const meta_title = heading.length <= TITLE_MAX ? heading + SUFFIX : heading;
 
@@ -81,7 +91,9 @@ export function listingCopy(f: ListingFacts): ListingCopy {
       : !f.size && f.total > 1
         ? `${f.total} ${phrase} ${forPlace}`
         : `${phrase.charAt(0).toUpperCase() + phrase.slice(1)} ${forPlace}: ${plural(f.total, 'listing')}`;
-  const priced = range ? `${counted}, ${rent ? 'monthly rent' : 'asking prices'} ${range}` : counted;
+  const priced = range
+    ? `${counted}, ${rent ? 'monthly rent' : 'asking prices'} ${range}`
+    : counted;
   const candidates =
     f.total <= 0
       ? [`${counted}. Compare photos, prices and details.`, `${counted}.`]
@@ -93,7 +105,8 @@ export function listingCopy(f: ListingFacts): ListingCopy {
           `${counted}.`,
         ];
   const meta_description =
-    candidates.find((text) => text.length <= DESCRIPTION_MAX) ?? candidates[candidates.length - 1];
+    candidates.find((text) => text.length <= DESCRIPTION_MAX) ??
+    candidates[candidates.length - 1];
 
   const intro: string[] = [];
   if (f.total <= 0)
@@ -101,14 +114,19 @@ export function listingCopy(f: ListingFacts): ListingCopy {
       `There are no ${phrase} ${forPlace} listed right now. New listings appear here as soon as they are verified.`,
     );
   else {
-    const listed = f.size || f.total === 1 ? plural(f.total, 'listing') + ' of ' + phrase : `${f.total} ${phrase}`;
+    const listed =
+      f.size || f.total === 1
+        ? plural(f.total, 'listing') + ' of ' + phrase
+        : `${f.total} ${phrase}`;
     intro.push(
       f.projects > 0 && f.projects === f.total
         ? `Majestan Realty lists ${plural(f.projects, 'new project')} with ${phrase} ${forPlace}.`
         : `Majestan Realty lists ${listed} ${forPlace}${f.projects > 0 ? `, including ${plural(f.projects, 'new project')}` : ''}.`,
     );
     if (range)
-      intro.push(`${rent ? 'Monthly rents' : 'Asking prices'} range from ${range}.`);
+      intro.push(
+        `${rent ? 'Monthly rents' : 'Asking prices'} range from ${range}.`,
+      );
     else if (f.pricedCount === 1 && Number(f.minPrice) > 0)
       intro.push(`The listed ${priceNoun} is ${priceLabel(f.minPrice)}.`);
     if (sqft) intro.push(`The average ${priceNoun} is ${sqft} per sq.ft.`);
@@ -151,6 +169,9 @@ export function listingCopy(f: ListingFacts): ListingCopy {
     h1: clean(heading),
     meta_description: clean(meta_description),
     intro: clean(intro.join(' ')),
-    faqs: faqs.map((q) => ({ question: clean(q.question), answer: clean(q.answer) })),
+    faqs: faqs.map((q) => ({
+      question: clean(q.question),
+      answer: clean(q.answer),
+    })),
   };
 }

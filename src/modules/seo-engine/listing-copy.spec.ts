@@ -17,17 +17,35 @@ const base: ListingFacts = {
   bhkMix: [],
   topLocalities: [],
 };
-const facts = (over: Partial<ListingFacts>): ListingFacts => ({ ...base, ...over });
+const facts = (over: Partial<ListingFacts>): ListingFacts => ({
+  ...base,
+  ...over,
+});
 const allText = (c: ReturnType<typeof listingCopy>) =>
-  [c.meta_title, c.h1, c.meta_description, c.intro, ...c.faqs.flatMap((f) => [f.question, f.answer])].join('\n');
+  [
+    c.meta_title,
+    c.h1,
+    c.meta_description,
+    c.intro,
+    ...c.faqs.flatMap((f) => [f.question, f.answer]),
+  ].join('\n');
 
 describe('listingCopy', () => {
   it('city_sale_page', () => {
     const c = listingCopy(
-      facts({ city: 'Chennai', total: 12, projects: 12, minPrice: 4500000, maxPrice: 21000000, pricedCount: 12 }),
+      facts({
+        city: 'Chennai',
+        total: 12,
+        projects: 12,
+        minPrice: 4500000,
+        maxPrice: 21000000,
+        pricedCount: 12,
+      }),
     );
     expect(c.h1).toBe('Apartments for Sale in Chennai');
-    expect(c.meta_title).toBe('Apartments for Sale in Chennai | Majestan Realty');
+    expect(c.meta_title).toBe(
+      'Apartments for Sale in Chennai | Majestan Realty',
+    );
     expect(c.meta_description).toContain('12 apartments for sale in Chennai');
     expect(c.meta_description).toContain('₹45 Lakh to ₹2.1 Cr');
     expect(c.intro).toContain('12 new projects');
@@ -35,7 +53,15 @@ describe('listingCopy', () => {
 
   it('locality_bhk_rent_page', () => {
     const c = listingCopy(
-      facts({ intent: 'rent', size: '3 BHK', locality: 'Peelamedu', total: 4, minPrice: 18000, maxPrice: 32000, pricedCount: 4 }),
+      facts({
+        intent: 'rent',
+        size: '3 BHK',
+        locality: 'Peelamedu',
+        total: 4,
+        minPrice: 18000,
+        maxPrice: 32000,
+        pricedCount: 4,
+      }),
     );
     expect(c.h1).toBe('3 BHK Apartments for Rent in Peelamedu, Coimbatore');
     expect(c.meta_description).toContain('monthly rent');
@@ -45,7 +71,19 @@ describe('listingCopy', () => {
   it('place_never_repeats_city', () => {
     for (const locality of ['', 'Medavakkam', 'Chennai'])
       expect(
-        allText(listingCopy(facts({ city: 'Chennai', locality, total: 5, pricedCount: 2, minPrice: 10, maxPrice: 20, topLocalities: [{ name: 'Porur', total: 3 }] }))),
+        allText(
+          listingCopy(
+            facts({
+              city: 'Chennai',
+              locality,
+              total: 5,
+              pricedCount: 2,
+              minPrice: 10,
+              maxPrice: 20,
+              topLocalities: [{ name: 'Porur', total: 3 }],
+            }),
+          ),
+        ),
       ).not.toMatch(/Chennai,\s*Chennai/);
   });
 
@@ -54,7 +92,9 @@ describe('listingCopy', () => {
     expect(empty.meta_description).not.toMatch(/\b0\b/);
     expect(empty.meta_description).toContain('Majestan Realty');
     expect(allText(empty)).not.toMatch(/\b0 /);
-    const single = listingCopy(facts({ total: 1, pricedCount: 1, minPrice: 5000000, maxPrice: 5000000 }));
+    const single = listingCopy(
+      facts({ total: 1, pricedCount: 1, minPrice: 5000000, maxPrice: 5000000 }),
+    );
     expect(single.meta_description).not.toContain(' to ');
     expect(single.faqs.some((f) => /range/i.test(f.question))).toBe(false);
   });
@@ -77,7 +117,9 @@ describe('listingCopy', () => {
     );
     expect(c.meta_description.length).toBeLessThanOrEqual(160);
     expect(c.meta_title).not.toContain('| Majestan Realty');
-    expect(c.meta_title).toBe('3 BHK Commercial Spaces for Rent in L and T Bypass Road, Coimbatore');
+    expect(c.meta_title).toBe(
+      '3 BHK Commercial Spaces for Rent in L and T Bypass Road, Coimbatore',
+    );
   });
 
   it('faqs_match_facts', () => {
@@ -106,14 +148,33 @@ describe('listingCopy', () => {
     expect(c.faqs[2].answer).toContain('₹6,200');
     expect(c.faqs[3].answer).toContain('Peelamedu (4)');
     // Locality pages do not get the localities FAQ.
-    expect(listingCopy(facts({ locality: 'Peelamedu', total: 4, topLocalities: [{ name: 'X', total: 2 }] })).faqs.some((f) => /localities/.test(f.question))).toBe(false);
+    expect(
+      listingCopy(
+        facts({
+          locality: 'Peelamedu',
+          total: 4,
+          topLocalities: [{ name: 'X', total: 2 }],
+        }),
+      ).faqs.some((f) => /localities/.test(f.question)),
+    ).toBe(false);
   });
 
   it('resale_and_use_hub_words', () => {
-    const resale = listingCopy(facts({ intent: 'resale', typeLabel: 'Plots', total: 3, pricedCount: 3, minPrice: 1000000, maxPrice: 4000000 }));
+    const resale = listingCopy(
+      facts({
+        intent: 'resale',
+        typeLabel: 'Plots',
+        total: 3,
+        pricedCount: 3,
+        minPrice: 1000000,
+        maxPrice: 4000000,
+      }),
+    );
     expect(resale.h1).toBe('Plots for Resale in Coimbatore');
     expect(resale.meta_description).toContain('asking price');
-    const hub = listingCopy(facts({ intent: 'rent', typeLabel: 'Office Spaces', total: 5 }));
+    const hub = listingCopy(
+      facts({ intent: 'rent', typeLabel: 'Office Spaces', total: 5 }),
+    );
     expect(hub.h1).toBe('Office Spaces for Rent in Coimbatore');
   });
 
@@ -122,7 +183,11 @@ describe('listingCopy', () => {
       { bedrooms: 2, total: 5 },
       { bedrooms: 3, total: 3 },
     ];
-    expect(listingCopy(facts({ total: 8, bhkMix: mix })).intro).toContain('2 BHK (5) and 3 BHK (3)');
-    expect(listingCopy(facts({ total: 8, size: '2 BHK', bhkMix: mix })).intro).not.toContain('3 BHK (3)');
+    expect(listingCopy(facts({ total: 8, bhkMix: mix })).intro).toContain(
+      '2 BHK (5) and 3 BHK (3)',
+    );
+    expect(
+      listingCopy(facts({ total: 8, size: '2 BHK', bhkMix: mix })).intro,
+    ).not.toContain('3 BHK (3)');
   });
 });

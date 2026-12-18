@@ -127,21 +127,6 @@ export class SeoAdminController {
     return this.seo.restore(key, version, body.revision, req.seoActor.id);
   }
 
-  @Get('listing-pages')
-  @UseGuards(SeoSessionGuard)
-  listings() {
-    return this.seo.listingPages();
-  }
-  @Post('listing-pages')
-  @UseGuards(SeoSessionGuard)
-  saveListing(@Body() body: Record<string, unknown>, @Req() req: SeoRequest) {
-    return this.seo.saveListing(body, req.seoActor.id);
-  }
-  @Delete('listing-pages/:id')
-  @UseGuards(SeoSessionGuard)
-  removeListing(@Param('id', ParseIntPipe) id: number) {
-    return this.seo.removeListing(id);
-  }
   @Get('redirects')
   @UseGuards(SeoSessionGuard)
   redirects() {
