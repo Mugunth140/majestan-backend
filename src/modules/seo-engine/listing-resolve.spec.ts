@@ -235,4 +235,21 @@ describe('listing pages resolve from inventory facts', () => {
         .meta_description,
     ).toContain('₹15,000 to ₹25,000');
   });
+
+  it('project_unit_prices_below_the_floor_are_skipped_in_sql', async () => {
+    // A ₹53.03 unit must not become the project's MIN (hiding its real lowest
+    // price) or drag its ₹/sq.ft average towards zero.
+    const sale = service({ properties: () => [], projects: [item()] });
+    await sale.svc.resolve('/plots-for-sale-in-coimbatore');
+    const saleSql = inventoryCalls(sale.query).find(([sql]) =>
+      sql.includes('FROM projects p'),
+    )![0] as string;
+    expect(saleSql.match(/u\.price>=100000/g)).toHaveLength(3);
+    const rent = service({ properties: () => [], projects: [item()] });
+    await rent.svc.resolve('/apartments-for-rent-in-coimbatore');
+    const rentSql = inventoryCalls(rent.query).find(([sql]) =>
+      sql.includes('FROM projects p'),
+    )![0] as string;
+    expect(rentSql.match(/u\.monthly_rent>=1000/g)).toHaveLength(3);
+  });
 });

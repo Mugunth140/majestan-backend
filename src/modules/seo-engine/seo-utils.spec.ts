@@ -68,6 +68,15 @@ describe('displayName', () => {
     ['RS Puram', 'RS Puram'],
     ['Saravanampatti', 'Saravanampatti'],
     ['', ''],
+    // Mixed case: every word starts upper case.
+    ['Thottipalayam pirivu', 'Thottipalayam Pirivu'],
+    ['Saibaba colony', 'Saibaba Colony'],
+    // Shouted names are title-cased; short single-word acronyms are kept.
+    ['VELLAKINAR VILLAGE', 'Vellakinar Village'],
+    ['GOBALAPURAM', 'Gobalapuram'],
+    ['RACE COURSE', 'Race Course'],
+    ['SIDCO', 'SIDCO'],
+    ['OMR', 'OMR'],
   ])('%s -> %s', (name, shown) => {
     expect(displayName(name)).toBe(shown);
   });

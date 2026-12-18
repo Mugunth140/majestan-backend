@@ -90,10 +90,18 @@ export function localityLabel(name: string, city: string) {
  * lowercase ("peelamedu"); those get each word capitalised. Names typed with
  * any capitals ("RS Puram", "R.S. Puram") are kept as written.
  */
+/**
+ * A place name as headings show it: every word starts upper case ("Saibaba
+ * colony" → "Saibaba Colony"). A shouted name ("RACE COURSE", "GOBALAPURAM")
+ * is title-cased; a short one-word acronym ("SIDCO", "OMR") is kept.
+ */
 export function displayName(name: string) {
-  return name && name === name.toLowerCase()
-    ? name.replace(/(^|[\s\-(./])([a-z])/g, (_, before, letter) => before + letter.toUpperCase())
-    : name;
+  if (!name) return name;
+  const shouted = name === name.toUpperCase() && /[A-Z]{6}|[A-Z]\s+[A-Z]/.test(name);
+  return (shouted ? name.toLowerCase() : name).replace(
+    /(^|[\s\-(./])([a-z])/g,
+    (_, before, letter) => before + letter.toUpperCase(),
+  );
 }
 export function json<T>(value: unknown, fallback: T): T {
   if (value == null) return fallback;

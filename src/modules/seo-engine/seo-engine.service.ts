@@ -1181,6 +1181,9 @@ export class SeoEngineService {
   private async matchingInventory(rule: any) {
     const args: any[] = [];
     let sql: string;
+    // Prices below these are data-entry errors (₹53 sale, ₹500 rent), not
+    // listings: they stay out of the price range and averages.
+    const floor = rule.transaction_intent === 'rent' ? 1000 : 100000;
     if (rule.inventory_kind === 'project') {
       const mode = rule.transaction_intent === 'rent' ? 'rent' : 'sale';
       const priceColumn = mode === 'rent' ? 'monthly_rent' : 'price';
@@ -1203,9 +1206,9 @@ export class SeoEngineService {
         args.push(rule.project_type);
       }
       sql = `SELECT p.id,p.name AS title,TRIM(LEADING '/' FROM COALESCE(c.public_path,p.canonical_slug)) AS slug,p.project_type AS type,
-        (SELECT MIN(u.${priceColumn}) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>0) AS price,
-        (SELECT MAX(u.${priceColumn}) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>0) AS max_price,
-        (SELECT AVG(u.${priceColumn}/NULLIF(COALESCE(u.builtup_area_sqft,u.carpet_area_sqft,u.plot_area_sqft),0)) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>0) AS price_sqft,NULL AS area_sqft,p.sublocation AS locality_name,p.cover_image_url AS image_url,p.updated_at FROM projects p LEFT JOIN seo_configs c ON c.project_id=p.id WHERE ${where.join(' AND ')}`;
+        (SELECT MIN(u.${priceColumn}) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>=${floor}) AS price,
+        (SELECT MAX(u.${priceColumn}) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>=${floor}) AS max_price,
+        (SELECT AVG(u.${priceColumn}/NULLIF(COALESCE(u.builtup_area_sqft,u.carpet_area_sqft,u.plot_area_sqft),0)) FROM project_units u WHERE ${unitWhere} AND u.${priceColumn}>=${floor}) AS price_sqft,NULL AS area_sqft,p.sublocation AS locality_name,p.cover_image_url AS image_url,p.updated_at FROM projects p LEFT JOIN seo_configs c ON c.project_id=p.id WHERE ${where.join(' AND ')}`;
     } else {
       const where = [
         LIVE_PROPERTY,
@@ -1270,9 +1273,6 @@ export class SeoEngineService {
         FROM properties p LEFT JOIN property_details d ON d.property_id=p.id LEFT JOIN seo_configs c ON c.property_id=p.id WHERE ${where.join(' AND ')}`;
     }
     const items = await this.db.query(sql, args);
-    // Prices below these are data-entry errors (₹53 sale, ₹500 rent), not
-    // listings: they stay out of the price range and averages.
-    const floor = rule.transaction_intent === 'rent' ? 1000 : 100000;
     const plausible = (n: number) => Number.isFinite(n) && n >= floor;
     const prices = items.map((p: any) => Number(p.price)).filter(plausible);
     const maxPrices = items.map((p: any) => Number(p.max_price)).filter(plausible);
