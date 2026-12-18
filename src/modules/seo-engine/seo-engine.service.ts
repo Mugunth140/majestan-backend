@@ -1153,7 +1153,7 @@ export class SeoEngineService {
         intent: rule.transaction_intent,
         typeLabel: rentUseHub(rule.property_use)?.label || TYPE_LABELS[typeKey] || 'Properties',
         size: rule.size_step?.label ?? (rule.bedrooms ? `${Number(rule.bedrooms)} BHK` : ''),
-        locality: rule.locality_name || '',
+        locality: rule.locality_name ? displayName(rule.locality_name) : '',
         city,
         isRoad: Boolean(rule.road_slug && !rule.sublocation_id),
         total: both.reduce((n, d) => n + d.stats.total, 0),
@@ -1270,17 +1270,17 @@ export class SeoEngineService {
         FROM properties p LEFT JOIN property_details d ON d.property_id=p.id LEFT JOIN seo_configs c ON c.property_id=p.id WHERE ${where.join(' AND ')}`;
     }
     const items = await this.db.query(sql, args);
-    const prices = items
-      .map((p: any) => Number(p.price))
-      .filter((n: number) => Number.isFinite(n) && n > 0);
-    const maxPrices = items
-      .map((p: any) => Number(p.max_price))
-      .filter((n: number) => Number.isFinite(n) && n > 0);
+    // Prices below these are data-entry errors (₹53 sale, ₹500 rent), not
+    // listings: they stay out of the price range and averages.
+    const floor = rule.transaction_intent === 'rent' ? 1000 : 100000;
+    const plausible = (n: number) => Number.isFinite(n) && n >= floor;
+    const prices = items.map((p: any) => Number(p.price)).filter(plausible);
+    const maxPrices = items.map((p: any) => Number(p.max_price)).filter(plausible);
     const ratios = items
       .map((p: any) =>
         rule.inventory_kind === 'project'
           ? Number(p.price_sqft)
-          : usableArea(p.area_sqft, p.type) !== null && Number(p.price) > 0
+          : usableArea(p.area_sqft, p.type) !== null && plausible(Number(p.price))
             ? Number(p.price) / Number(p.area_sqft)
             : 0,
       )

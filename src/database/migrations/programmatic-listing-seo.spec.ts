@@ -94,6 +94,16 @@ describe('ProgrammaticListingSeo1787400000000', () => {
     const [sql, args] = calls.find(([s]) =>
       s.startsWith('INSERT IGNORE INTO seo_configs'),
     )!;
+    // Same column types as prod (MySQL 8 rejects timestamp + CURRENT_TIMESTAMP(6)).
+    const legacy = sqls.find((s) =>
+      s.includes('CREATE TABLE IF NOT EXISTS listing_page_seo'),
+    )!;
+    expect(legacy).toContain(
+      'created_at timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)',
+    );
+    expect(legacy).toContain(
+      'updated_at timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6)',
+    );
     // Timestamps take their defaults; JSON columns go back as JSON text.
     expect(sql).not.toContain('created_at');
     expect(sql).toContain('`settings`');

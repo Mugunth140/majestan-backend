@@ -6,7 +6,10 @@ const cities = [
   { id: 2, city_name: 'Chennai' },
 ];
 const subs: Record<number, any[]> = {
-  1: [{ id: 10, locality_name: 'Peelamedu' }],
+  1: [
+    { id: 10, locality_name: 'Peelamedu' },
+    { id: 11, locality_name: 'ganapathy' },
+  ],
   2: [{ id: 20, locality_name: 'Medavakkam, Chennai' }],
 };
 const item = (over: any = {}) => ({
@@ -197,5 +200,39 @@ describe('listing pages resolve from inventory facts', () => {
     await resale.svc.resolve('/4-bhk-apartments-for-resale-in-coimbatore');
     // Resale "4-bhk" means 4 and above on the grid too ("4+").
     expect(inventoryCalls(resale.query)[0][0]).toContain('d.bedrooms>=?');
+  });
+  it('lowercase_locality_is_title_cased', async () => {
+    const { svc } = service({ properties: () => [item(), item()] });
+    const seo = await svc.resolve(
+      '/apartments-for-sale-in-ganapathy-coimbatore',
+    );
+    expect(seo.h1).toBe('Apartments for Sale in Ganapathy, Coimbatore');
+    expect(seo.meta_description).toContain('in Ganapathy, Coimbatore');
+  });
+
+  it('implausible_prices_stay_out_of_the_copy', async () => {
+    const { svc } = service({
+      properties: () => [
+        item({ price: 53.03, max_price: 53.03 }),
+        item({ price: 5000000, max_price: 5000000 }),
+        item({ price: 6000000, max_price: 6000000 }),
+      ],
+    });
+    const seo = await svc.resolve(
+      '/apartments-for-sale-in-peelamedu-coimbatore',
+    );
+    expect(seo.meta_description).toContain('₹50 Lakh to ₹60 Lakh');
+    expect(seo.intro_content).not.toContain('₹53');
+    const rent = service({
+      properties: () => [
+        item({ price: 500, max_price: 500 }),
+        item({ price: 15000, max_price: 15000 }),
+        item({ price: 25000, max_price: 25000 }),
+      ],
+    });
+    expect(
+      (await rent.svc.resolve('/apartments-for-rent-in-peelamedu-coimbatore'))
+        .meta_description,
+    ).toContain('₹15,000 to ₹25,000');
   });
 });

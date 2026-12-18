@@ -52,8 +52,8 @@ export class ProgrammaticListingSeo1787400000000 implements MigrationInterface {
       robots_index tinyint NOT NULL DEFAULT 1,
       robots_follow tinyint NOT NULL DEFAULT 1,
       custom_content text NULL,
-      created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-      updated_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+      created_at timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      updated_at timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
       PRIMARY KEY (id),
       UNIQUE KEY idx_listing_page_seo_page_key (page_key)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
