@@ -252,4 +252,18 @@ describe('listing pages resolve from inventory facts', () => {
     )![0] as string;
     expect(rentSql.match(/u\.monthly_rent>=1000/g)).toHaveLength(3);
   });
+
+  it('implausible_price_per_sqft_stays_out_of_the_average', async () => {
+    // ₹2 Cr for "200 sq.ft" (a wrong area) is ₹1 lakh/sq.ft.
+    const { svc } = service({
+      properties: () => [
+        item({ type: 'industrial', price: 20000000, area_sqft: 200 }),
+        item({ type: 'industrial', price: 25000000, area_sqft: 5000 }),
+        item({ type: 'industrial', price: 25000000, area_sqft: 5000 }),
+      ],
+    });
+    const seo = await svc.resolve('/industrial-spaces-for-sale-in-coimbatore');
+    expect(seo.intro_content).toContain('₹5,000 per sq.ft');
+  });
 });
+

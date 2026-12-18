@@ -1184,6 +1184,9 @@ export class SeoEngineService {
     // Prices below these are data-entry errors (₹53 sale, ₹500 rent), not
     // listings: they stay out of the price range and averages.
     const floor = rule.transaction_intent === 'rent' ? 1000 : 100000;
+    // Above these a ₹/sq.ft is a wrong area or price (₹2 Cr for "200 sq.ft"):
+    // it stays out of the average.
+    const sqftCeiling = rule.transaction_intent === 'rent' ? 1000 : 50000;
     if (rule.inventory_kind === 'project') {
       const mode = rule.transaction_intent === 'rent' ? 'rent' : 'sale';
       const priceColumn = mode === 'rent' ? 'monthly_rent' : 'price';
@@ -1284,7 +1287,7 @@ export class SeoEngineService {
             ? Number(p.price) / Number(p.area_sqft)
             : 0,
       )
-      .filter((value: number) => Number.isFinite(value) && value > 0);
+      .filter((value: number) => Number.isFinite(value) && value > 0 && value <= sqftCeiling);
     return {
       items,
       stats: {
