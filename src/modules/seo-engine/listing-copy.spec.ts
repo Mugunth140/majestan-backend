@@ -190,4 +190,44 @@ describe('listingCopy', () => {
       listingCopy(facts({ total: 8, size: '2 BHK', bhkMix: mix })).intro,
     ).not.toContain('3 BHK (3)');
   });
+  it('single_project_with_unit_range_prints_range', () => {
+    const c = listingCopy(
+      facts({
+        city: 'Chennai',
+        locality: 'Porur',
+        total: 1,
+        projects: 1,
+        pricedCount: 1,
+        minPrice: 4500000,
+        maxPrice: 21000000,
+      }),
+    );
+    expect(c.intro).toContain('₹45 Lakh to ₹2.1 Cr');
+    expect(c.intro).not.toContain('The listed asking price is');
+    expect(c.meta_description).toContain('₹45 Lakh to ₹2.1 Cr');
+  });
+
+  it('mix_and_localities_never_claim_a_majority', () => {
+    const c = listingCopy(
+      facts({
+        total: 50,
+        projects: 40,
+        bhkMix: [
+          { bedrooms: 2, total: 3 },
+          { bedrooms: 3, total: 2 },
+        ],
+        topLocalities: [
+          { name: 'Peelamedu', total: 3 },
+          { name: 'Porur', total: 2 },
+        ],
+      }),
+    );
+    expect(allText(c)).not.toMatch(/\bMost (are|listings)\b/);
+    expect(c.intro).toContain(
+      'The largest groups are 2 BHK (3) and 3 BHK (2).',
+    );
+    expect(c.intro).toContain(
+      'Localities with the most listings: Peelamedu (3) and Porur (2).',
+    );
+  });
 });

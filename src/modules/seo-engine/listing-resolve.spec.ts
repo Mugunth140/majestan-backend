@@ -180,4 +180,22 @@ describe('listing pages resolve from inventory facts', () => {
     expect(seo.intro_content).toContain('Medavakkam (2) and Porur (1)');
     expect(seo.intro_content).not.toMatch(/Chennai,\s*Chennai/);
   });
+  it('sale_4_bhk_counts_exactly_4_like_the_grid', async () => {
+    const { svc, query } = service({
+      properties: () => [item({ bedrooms: 4 })],
+      projects: [],
+    });
+    await svc.resolve('/4-bhk-villas-for-sale-in-coimbatore');
+    const sqls = inventoryCalls(query).map(([sql]) => sql as string);
+    expect(sqls.find((s) => s.includes('FROM properties p'))).toContain(
+      'd.bedrooms=?',
+    );
+    expect(sqls.find((s) => s.includes('FROM projects p'))).toContain(
+      'u.bedrooms=4',
+    );
+    const resale = service({ properties: () => [item({ bedrooms: 5 })] });
+    await resale.svc.resolve('/4-bhk-apartments-for-resale-in-coimbatore');
+    // Resale "4-bhk" means 4 and above on the grid too ("4+").
+    expect(inventoryCalls(resale.query)[0][0]).toContain('d.bedrooms>=?');
+  });
 });

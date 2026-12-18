@@ -574,85 +574,23 @@ async function verify() {
       'Auto-SEO template edits regenerate SSR fallback metadata and expand dynamic tokens',
     );
     const options = await admin('options');
-    const city = (
-      await source.query(
-        `SELECT id FROM \`${dbName}\`.cities WHERE city_name='Coimbatore' LIMIT 1`,
-      )
-    )[0].id;
+    // Listing pages are automatic: SEO comes from live inventory, never a saved rule.
+    await admin('listing-pages', { meta_title: 'x' }, 'POST', 404);
     for (const intent of ['buy', 'rent']) {
-      let listing = await admin(
-        'listing-pages',
-        {
-          inventory_kind: 'property',
-          transaction_intent: intent,
-          property_type: 'apartment',
-          city_id: city,
-          public_path: `/verified-${intent}-listing`,
-          meta_title: `Verified ${intent} listing`,
-          meta_description: 'Verified listing description',
-          h1: 'Verified listing H1',
-          h2: 'Verified listing H2',
-          intro_content: 'Verified listing introduction',
-          bottom_content:
-            '## Verified listing guide\n\n- Verified listing detail',
-          show_live_market_snapshot: true,
-          auto_stats_faqs: true,
-          minimum_active_listings: 0,
-          thin_content_guard_enabled: false,
-          locality_faqs: [
-            {
-              question: 'Verified market question?',
-              answer: 'Verified market answer.',
-            },
-          ],
-        },
-        'POST',
-        201,
-      );
-      let page = await html(`/verified-${intent}-listing`),
+      const path = `/apartments-for-${intent === 'buy' ? 'sale' : 'rent'}-in-coimbatore`;
+      await admin('configs/' + encodeURIComponent('listing:verified-' + intent), { public_path: path, revision: 0 }, 'PUT', 400);
+      const page = await html(path),
         body = visible(page);
-      assert(body.includes('Verified listing H1'));
-      for (const text of [
-        'Verified listing introduction',
-        'Verified listing detail',
-        'Verified market answer.',
-        'Live inventory snapshot',
-        'Local market at a glance',
-      ])
-        assert(
-          !body.includes(text),
-          `${intent} listing must not display extra SEO block: ${text}`,
-        );
-      assert.equal(
-        (body.match(/<h1(?:\s|>)/g) || []).length,
-        1,
-        `${intent} listing must render one H1`,
-      );
-      assert(page.includes(`<title>Verified ${intent} listing</title>`));
-      assert(!graphs(page).some((n: any) => n['@type'] === 'FAQPage'));
-      assert(graphs(page).some((n: any) => n['@type'] === 'ItemList'));
-      const rules = await admin('listing-pages'),
-        rule = rules.find((r: any) => r.config_key === listing.config_key);
-      await admin(
-        'listing-pages',
-        {
-          ...rule,
-          show_live_market_snapshot: false,
-          meta_title: `Updated ${intent} listing`,
-        },
-        'POST',
-        201,
-      );
-      page = await html(`/verified-${intent}-listing`);
-      assert(!visible(page).includes('Local market at a glance'));
-      assert(page.includes(`<title>Updated ${intent} listing</title>`));
-      const response = await fetch(
-        api +
-          '/seo-engine/resolve?path=' +
-          encodeURIComponent(`/verified-${intent}-listing`),
-      );
+      const response = await fetch(api + '/seo-engine/resolve?path=' + encodeURIComponent(path));
       const raw: any = await response.json(),
         resolved = raw.data ?? raw;
+      assert.equal(resolved.config_key, undefined);
+      assert.equal((body.match(/<h1(?:\s|>)/g) || []).length, 1, `${intent} listing must render one H1`);
+      assert(page.includes(`<title>${resolved.meta_title}</title>`));
+      assert(graphs(page).some((n: any) => n['@type'] === 'ItemList'));
+      const faq = graphs(page).find((n: any) => n['@type'] === 'FAQPage');
+      assert.equal(faq?.mainEntity?.length ?? 0, resolved.faqs.length, `${intent} listing marks up exactly its FAQs`);
+      for (const f of resolved.faqs) assert(body.includes(f.question), `${intent} listing shows its FAQs`);
       const count = (
         await source.query(
           `SELECT COUNT(*) AS n FROM \`${dbName}\`.properties WHERE property_type='apartment' AND listing_type=? AND status='available' AND (available_until IS NULL OR available_until>=CURRENT_DATE) AND city='Coimbatore'`,
@@ -660,9 +598,7 @@ async function verify() {
         )
       )[0].n;
       assert.equal(resolved.stats.total, Number(count));
-      passed(
-        `${intent} listing: real SQL inventory count and edited metadata; visible results without extra SEO copy/stats/FAQ; matching ItemList schema`,
-      );
+      passed(`${intent} listing: generated metadata, visible FAQs matching FAQPage schema, real SQL inventory count`);
     }
     assert(options);
     assert.equal(await inventoryHash(), before, 'SEO saves changed inventory');

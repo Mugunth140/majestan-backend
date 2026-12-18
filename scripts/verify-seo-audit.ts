@@ -403,20 +403,13 @@ async function verify() {
     assert(visible(index).includes('href="/'), 'server project links');
     assert(!index.includes('Projects API failed'));
     passed('Projects index server-renders useful initial content');
-    const rule = await admin('listing-pages', {
-      transaction_intent: 'buy',inventory_kind: 'property',property_type: 'apartment',
-      city_id: (await admin('options')).cities[0].id,
-      public_path: '/audit-locality-' + runId,
-      meta_title: 'Audit locality title',h1: 'Audit locality heading',
-      intro_content: 'Visible audit locality introduction',bottom_content: 'Visible audit locality footer',
-      locality_faqs: [{ question: 'Audit locality question?',answer: 'Visible locality answer' }],
-      robots_index:true,robots_follow:true,minimum_active_listings:0,thin_content_guard_enabled:true,
-    }, 'POST',201);
-    const locality = visible(await html('/audit-locality-' + runId));
-    assert(locality.includes('Visible audit locality introduction'));
-    assert(locality.includes('Visible audit locality footer'));
-    assert(locality.includes('Visible locality answer'));
-    passed('Saved locality content and FAQs publish visibly');
+    // Listing pages are automatic: no admin route, no listing-scope saves.
+    await admin('listing-pages', { meta_title: 'x' }, 'POST', 404);
+    await admin('configs/' + encodeURIComponent('listing:audit-' + runId), { public_path: '/audit-locality-' + runId, revision: 0 }, 'PUT', 400);
+    const listingPage = await html('/apartments-for-sale-in-coimbatore');
+    const faqGraph = graphs(listingPage).find((n: any) => n['@type'] === 'FAQPage');
+    for (const q of faqGraph?.mainEntity ?? []) assert(visible(listingPage).includes(q.name), 'FAQ schema matches visible FAQs');
+    passed('Listing pages are automatic and mark up only visible FAQs');
     const sitemapCheck = Bun.spawn(['bun','run','scripts/validate-public-seo.ts',base], {
       cwd: process.cwd(), env: { ...process.env, SEO_CANONICAL_ORIGIN: 'https://www.majestanrealty.com', SEO_VALIDATION_OUTPUT: '/tmp/seo-integration-sitemap.json' },
       stdout: 'inherit',stderr: 'inherit',

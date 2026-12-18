@@ -69,10 +69,10 @@ export function listingCopy(f: ListingFacts): ListingCopy {
     ` for ${word} in ${place}`;
   const forPlace = `for ${word.toLowerCase()} in ${place}`;
   const priceNoun = rent ? 'monthly rent' : 'asking price';
+  // One project can span a range by itself (its units), so the range does not
+  // need two priced listings.
   const hasRange =
-    f.pricedCount >= 2 &&
-    Number(f.minPrice) > 0 &&
-    Number(f.maxPrice) > Number(f.minPrice);
+    Number(f.minPrice) > 0 && Number(f.maxPrice) > Number(f.minPrice);
   const range = hasRange
     ? `${priceLabel(f.minPrice)} to ${priceLabel(f.maxPrice)}`
     : '';
@@ -127,16 +127,16 @@ export function listingCopy(f: ListingFacts): ListingCopy {
       intro.push(
         `${rent ? 'Monthly rents' : 'Asking prices'} range from ${range}.`,
       );
-    else if (f.pricedCount === 1 && Number(f.minPrice) > 0)
+    else if (Number(f.minPrice) > 0)
       intro.push(`The listed ${priceNoun} is ${priceLabel(f.minPrice)}.`);
     if (sqft) intro.push(`The average ${priceNoun} is ${sqft} per sq.ft.`);
     if (!f.size && f.bhkMix.length >= 2)
       intro.push(
-        `Most are ${list(f.bhkMix.slice(0, 2).map((m) => `${m.bedrooms} BHK (${m.total})`))}.`,
+        `The largest groups are ${list(f.bhkMix.slice(0, 2).map((m) => `${m.bedrooms} BHK (${m.total})`))}.`,
       );
     if (!locality && f.topLocalities.length >= 2)
       intro.push(
-        `Most listings are in ${list(f.topLocalities.slice(0, 3).map((l) => `${l.name} (${l.total})`))}.`,
+        `Localities with the most listings: ${list(f.topLocalities.slice(0, 3).map((l) => `${l.name} (${l.total})`))}.`,
       );
   }
 
@@ -159,7 +159,7 @@ export function listingCopy(f: ListingFacts): ListingCopy {
     if (!locality && f.topLocalities.length >= 2)
       faqs.push({
         question: `Which localities in ${f.city} have the most ${phrase} for ${word.toLowerCase()}?`,
-        answer: `Most listings are in ${list(f.topLocalities.map((l) => `${l.name} (${l.total})`))}.`,
+        answer: `Localities with the most listings: ${list(f.topLocalities.map((l) => `${l.name} (${l.total})`))}.`,
       });
   }
 

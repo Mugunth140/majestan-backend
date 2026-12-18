@@ -3,6 +3,7 @@ import source from '../src/database/data-source';
 import { SeoCommandCenter1784600000000 } from '../src/database/migrations/1784600000000-SeoCommandCenter';
 import { SeoSaleRentTemplates1784700000000 } from '../src/database/migrations/1784700000000-SeoSaleRentTemplates';
 import { SeoFieldProvisioning1784800000000 } from '../src/database/migrations/1784800000000-SeoFieldProvisioning';
+import { AddListingPageSeoTable1756540000000 } from '../src/database/migrations/1756540000000-AddListingPageSeoTable';
 async function verify() {
   await source.initialize();
   const database = 'majestan_seo_verify_' + Date.now();
@@ -10,6 +11,13 @@ async function verify() {
   try {
     await source.query(`CREATE DATABASE \`${database}\` CHARACTER SET utf8mb4`);
     const original = String(source.options.database);
+    // 1787400000000-ProgrammaticListingSeo dropped listing_page_seo: recreate it empty.
+    const legacyListingsDropped = !(
+      await source.query(
+        "SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=? AND TABLE_NAME='listing_page_seo'",
+        [original],
+      )
+    ).length;
     for (const table of [
       'properties',
       'projects',
@@ -20,6 +28,7 @@ async function verify() {
       'listing_page_seo',
       'seo_metadata',
     ]) {
+      if (table === 'listing_page_seo' && legacyListingsDropped) continue;
       await source.query(
         `CREATE TABLE \`${database}\`.\`${table}\` LIKE \`${original}\`.\`${table}\``,
       );
@@ -31,6 +40,7 @@ async function verify() {
       ...source.options,
       database,
       migrations: [
+        ...(legacyListingsDropped ? [AddListingPageSeoTable1756540000000] : []),
         SeoCommandCenter1784600000000,
         SeoSaleRentTemplates1784700000000,
         SeoFieldProvisioning1784800000000,

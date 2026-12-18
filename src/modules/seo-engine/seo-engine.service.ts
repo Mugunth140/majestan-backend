@@ -1184,7 +1184,7 @@ export class SeoEngineService {
     if (rule.inventory_kind === 'project') {
       const mode = rule.transaction_intent === 'rent' ? 'rent' : 'sale';
       const priceColumn = mode === 'rent' ? 'monthly_rent' : 'price';
-      const unitWhere = `u.project_id=p.id AND (u.status='available' OR p.status='booked') AND u.listing_mode='${mode}'${rule.bedrooms ? ` AND u.bedrooms${Number(rule.bedrooms) === 4 ? '>=' : '='}${Number(rule.bedrooms)}` : ''}`;
+      const unitWhere = `u.project_id=p.id AND (u.status='available' OR p.status='booked') AND u.listing_mode='${mode}'${rule.bedrooms ? ` AND u.bedrooms=${Number(rule.bedrooms)}` : ''}`;
       const where = [
         "p.status IN ('published','booked')",
         'LOWER(p.city)=LOWER(?)',
@@ -1241,7 +1241,10 @@ export class SeoEngineService {
       }
       if (rule.bedrooms) {
         where.push(
-          Number(rule.bedrooms) === 4 ? 'd.bedrooms>=?' : 'd.bedrooms=?',
+          // Like the grid: resale "4-bhk" is 4 and above ("4+"), sale and rent "N-bhk" exact.
+          Number(rule.bedrooms) === 4 && rule.transaction_intent === 'resale'
+            ? 'd.bedrooms>=?'
+            : 'd.bedrooms=?',
         );
         args.push(rule.bedrooms);
       }
@@ -2599,7 +2602,12 @@ export class SeoEngineService {
             `/${TYPE_SLUGS[g.property_type]}-for-${g.listing_type === 'Rent' ? 'rent' : 'sale'}-in-${g.locality_name ? slug(localityLabel(g.locality_name, g.city)) + '-' : ''}${slug(g.city)}`,
         );
       // A page can have both properties and projects, so list it once.
-      const resale = (await this.resaleCombinations()).map((c) => c.path);
+      // A size page listing exactly what its parent lists is noindex: leave it out.
+      const combos = await this.resaleCombinations();
+      const totals = new Map(combos.map((c) => [`${c.type}|${c.city}|${c.locality}|${c.step}`, c.total]));
+      const resale = combos
+        .filter((c) => !c.step || c.total < (totals.get(`${c.type}|${c.city}|${c.locality}|null`) ?? Infinity))
+        .map((c) => c.path);
       const hubs = await this.rentHubPaths();
       for (const path of new Set<string>([...automatic, ...resale, ...hubs]))
         entries.push({ path });

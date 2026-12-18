@@ -25,11 +25,13 @@ describe('resale combinations', () => {
     expect(paths).toEqual(
       expect.arrayContaining([
         '/apartments-for-resale-in-coimbatore',
-        '/2-bhk-apartments-for-resale-in-saravanampatti-coimbatore',
-        '/1-acre-to-2-acres-farmlands-for-resale-in-thondamuthur-coimbatore',
+        '/2-bhk-apartments-for-resale-in-coimbatore',
         '/properties-for-resale-in-coimbatore',
       ]),
     );
+    // A size page listing exactly what its parent lists is noindex: not submitted.
+    expect(paths).not.toContain('/2-bhk-apartments-for-resale-in-saravanampatti-coimbatore');
+    expect(paths).not.toContain('/1-acre-to-2-acres-farmlands-for-resale-in-thondamuthur-coimbatore');
     expect(paths.filter((p: string) => p.startsWith('/plots-for-resale-'))).toEqual([]);
     expect(paths.filter((p: string) => p === '/apartments-for-resale-in-coimbatore')).toHaveLength(1);
   });
