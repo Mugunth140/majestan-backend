@@ -41,6 +41,7 @@ import {
   isInventorySlugPath,
   PROPERTY_TYPES,
   renderTemplate,
+  renderTitleTemplate,
   SITE,
   displayName,
   slug,
@@ -62,6 +63,19 @@ import {
 } from '../properties/utils/rent-hubs.util';
 /** Road and use hubs list CRM properties only (no projects). */
 const isHubRule = (rule: any) => Boolean(rule?.road_slug || rule?.property_use);
+
+/**
+ * The type page a "properties-for-…" listing duplicates when everything it
+ * lists is one type (only apartments in Medavakkam), else null.
+ */
+export function singleTypeListingPath(path: string, rule: any, types: string[]): string | null {
+  if (types.length !== 1 || !path.startsWith('/properties-for-')) return null;
+  if (rule.property_type || rule.project_type || rule.bedrooms || rule.size_step || isHubRule(rule)) return null;
+  const typeSlug = TYPE_SLUGS[types[0]];
+  if (!typeSlug) return null;
+  if (rule.transaction_intent === 'resale' && !RESALE_TYPES.includes(types[0])) return null;
+  return '/' + typeSlug + path.slice('/properties'.length);
+}
 
 /** Optional size prefix: any "N-bhk" plus every non-BHK resale size step key. */
 const INFER_RULE_PATTERN = new RegExp(
@@ -1120,7 +1134,7 @@ export class SeoEngineService {
    * matching projects (e.g. 77 apartment projects in Chennai with no resale flats); resale
    * pages and road/use hubs list properties only.
    */
-  async listingFacts(rule: any): Promise<{ facts: ListingFacts; data: any }> {
+  async listingFacts(rule: any): Promise<{ facts: ListingFacts; data: any; types: string[] }> {
     const data = await this.matchingInventory(rule);
     const projects =
       rule.inventory_kind !== 'project' &&
@@ -1149,6 +1163,7 @@ export class SeoEngineService {
     const typeKey = rule.property_type || rule.project_type || '';
     return {
       data,
+      types: [...new Set(both.flatMap((d) => d.items.map((row: any) => String(row.type || ''))).filter(Boolean))],
       facts: {
         intent: rule.transaction_intent,
         typeLabel: rentUseHub(rule.property_use)?.label || TYPE_LABELS[typeKey] || 'Properties',
@@ -1456,10 +1471,12 @@ export class SeoEngineService {
       extra: any = {};
     let copy: ReturnType<typeof listingCopy> | null = null;
     let listingIndexable = true;
+    let singleTypePath: string | null = null;
     if (scope === 'listing' && rule) {
       const gathered = await this.listingFacts(rule);
       data = gathered.data;
       copy = listingCopy(gathered.facts);
+      singleTypePath = singleTypeListingPath(path, rule, gathered.types);
       const sizePage = Boolean(rule.bedrooms || rule.size_step);
       // A size page listing exactly what its parent lists duplicates it.
       const parentTotal = sizePage
@@ -1685,7 +1702,7 @@ export class SeoEngineService {
       meta_title:
         copy?.meta_title ||
         config?.meta_title ||
-        renderTemplate(template?.meta_title, variables) ||
+        renderTitleTemplate(template?.meta_title, variables) ||
         target?.name ||
         target?.title ||
         (scope === 'page' ? '' : 'Majestan Realty'),
@@ -1702,14 +1719,23 @@ export class SeoEngineService {
       h2: config?.h2 || '',
       // Public name for rent listings (frontend shows it instead of the title).
       ...(rentName ? { display_name: rentName } : {}),
-      canonical_type: config?.canonical_type || 'self',
-      canonical_url: resolveCanonical(
-        config?.canonical_type,
-        config?.canonical_url,
-        publicPath,
-        undefined,
-        SITE,
-      ),
+      // "Properties in X" listing only one type duplicates that type's page.
+      ...(singleTypePath
+        ? {
+            canonical_type: 'parent',
+            parent_path: singleTypePath,
+            canonical_url: SITE + singleTypePath,
+          }
+        : {
+            canonical_type: config?.canonical_type || 'self',
+            canonical_url: resolveCanonical(
+              config?.canonical_type,
+              config?.canonical_url,
+              publicPath,
+              undefined,
+              SITE,
+            ),
+          }),
       og_title: config?.og_title,
       og_description: config?.og_description,
       og_image_url:
@@ -2573,7 +2599,7 @@ export class SeoEngineService {
       );
     else if (group === 'pages') {
       const configured = await this.db.query("SELECT public_path AS path,updated_at,canonical_url,canonical_type,robots_index FROM seo_configs WHERE scope='page' AND public_path IS NOT NULL");
-      const tools = ['/emi-calculator', '/affordability-calculator'].filter(path => !configured.some((row: any) => row.path === path));
+      const tools = ['/emi-calculator', '/affordability-calculator', '/new-projects-in-chennai', '/new-projects-in-bangalore'].filter(path => !configured.some((row: any) => row.path === path));
       entries = [...configured.filter((row: any) => Number(row.robots_index) === 1), ...tools.map(path => ({ path }))];
     }
     else if (group === 'localities') {

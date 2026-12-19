@@ -1,5 +1,5 @@
 jest.mock('../storage/storage.service', () => ({ StorageService: class {} }));
-import { SeoEngineService } from './seo-engine.service';
+import { SeoEngineService, singleTypeListingPath } from './seo-engine.service';
 
 const cities = [
   { id: 1, city_name: 'Coimbatore' },
@@ -267,3 +267,20 @@ describe('listing pages resolve from inventory facts', () => {
   });
 });
 
+
+describe('singleTypeListingPath', () => {
+  const rule = { transaction_intent: 'buy' };
+  it('points_a_one_type_properties_page_at_that_type_page', () => {
+    expect(singleTypeListingPath('/properties-for-sale-in-medavakkam-chennai', rule, ['apartment'])).toBe(
+      '/apartments-for-sale-in-medavakkam-chennai');
+  });
+  it('keeps_mixed_typed_and_hub_pages_as_they_are', () => {
+    expect(singleTypeListingPath('/properties-for-sale-in-chennai', rule, ['apartment', 'villa'])).toBeNull();
+    expect(singleTypeListingPath('/apartments-for-sale-in-chennai', { ...rule, property_type: 'apartment' }, ['apartment'])).toBeNull();
+    expect(singleTypeListingPath('/properties-for-rent-on-avinashi-road-coimbatore', { ...rule, road_slug: 'avinashi-road' }, ['apartment'])).toBeNull();
+    expect(singleTypeListingPath('/properties-for-sale-in-chennai', rule, [])).toBeNull();
+  });
+  it('skips_resale_types_without_a_resale_page', () => {
+    expect(singleTypeListingPath('/properties-for-resale-in-coimbatore', { transaction_intent: 'resale' }, ['coworking'])).toBeNull();
+  });
+});

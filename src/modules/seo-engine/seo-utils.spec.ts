@@ -1,6 +1,7 @@
 jest.mock('../storage/storage.service', () => ({ StorageService: class {} }));
 import {
   displayName,
+  renderTitleTemplate,
   pathValue,
   isInventorySlugPath,
   intentWhere,
@@ -130,5 +131,31 @@ describe('urlOnlyConfig', () => {
     expect(out.section_seo).toEqual({});
     expect(out.settings).toEqual({ auto_redirect: false });
     expect(urlOnlyConfig(null)).toBeNull();
+  });
+});
+
+describe('renderTitleTemplate', () => {
+  const tpl = '{Project_Name} in {Sub_Locality}, {City} | {BHK} {Project_Type} for Sale from {Min_Price} | Majestan Realty';
+  const vars = (over: Record<string, string> = {}) => ({
+    Project_Name: 'Prestige White Meadows', Sub_Locality: 'Whitefield', City: 'Bangalore',
+    BHK: '4, 5 BHK', Project_Type: 'Apartments', Min_Price: '₹7.91 Cr', ...over,
+  });
+
+  it('keeps_a_title_that_fits', () => {
+    expect(renderTitleTemplate(tpl, vars({ Project_Name: 'Aura', BHK: '2 BHK', Sub_Locality: 'Hoodi' }), 200))
+      .toBe('Aura in Hoodi, Bangalore | 2 BHK Apartments for Sale from ₹7.91 Cr | Majestan Realty');
+  });
+
+  it('shortens_a_long_title_step_by_step', () => {
+    expect(renderTitleTemplate(tpl, vars())).toBe('Prestige White Meadows in Whitefield | 4, 5 BHK Apartments');
+    expect(renderTitleTemplate(tpl, vars({ Project_Name: 'Sobha Dream' }))).toBe(
+      'Sobha Dream in Whitefield | 4, 5 BHK Apartments from ₹7.91 Cr');
+    expect(renderTitleTemplate(tpl, vars({ Project_Name: 'Aura' }), 80)).toBe(
+      'Aura in Whitefield, Bangalore | 4, 5 BHK Apartments for Sale from ₹7.91 Cr');
+  });
+
+  it('drops_a_missing_price_and_a_repeated_city', () => {
+    expect(renderTitleTemplate(tpl, vars({ Project_Name: 'Aura', Min_Price: '', Sub_Locality: 'Bangalore' }), 200))
+      .toBe('Aura in Bangalore | 4, 5 BHK Apartments for Sale | Majestan Realty');
   });
 });

@@ -161,6 +161,39 @@ export function renderTemplate(
     .replace(/\s+/g, ' ')
     .replace(/^\s+|\s+$/g, '');
 }
+/** Longest title Google shows in full, about 600 px. */
+export const TEMPLATE_TITLE_MAX = 65;
+/**
+ * A title template filled in, shortened while it runs over the limit: the
+ * brand goes first, then "for Sale", then the city, then the starting price.
+ * Each step is a no-op when the template lacks that part.
+ */
+export function renderTitleTemplate(
+  input: string | null,
+  variables: Record<string, string | number>,
+  max = TEMPLATE_TITLE_MAX,
+) {
+  const steps: ((t: string) => string)[] = [
+    (t) => t.replace(/\s*\|\s*Majestan Realty\s*$/i, ''),
+    (t) => t.replace(/\s+for\s+(Sale|Rent|Resale)(?=\s+from\s+\{)/i, ''),
+    (t) => t.replace(/,\s*\{City\}/, ''),
+    (t) => t.replace(/\s+from\s+\{(Min_Price|Price)\}/i, ''),
+  ];
+  let template = input || '';
+  // No price: drop "from {Min_Price}" rather than leave "from |".
+  if (!String(variables.Min_Price ?? '').trim())
+    template = template.replace(/\s+from\s+\{Min_Price\}/i, '');
+  // No locality: Sub_Locality is the city, so "in Bangalore, Bangalore".
+  if (String(variables.Sub_Locality ?? '') === String(variables.City ?? ''))
+    template = template.replace(/(\{Sub_Locality\}),\s*\{City\}/, '$1');
+  let title = renderTemplate(template, variables);
+  for (const step of steps) {
+    if (title.length <= max) break;
+    template = step(template);
+    title = renderTemplate(template, variables);
+  }
+  return title;
+}
 export function intentWhere(intent: string) {
   if (intent === 'resale')
     return `p.listing_type='Sell' AND ${resaleConditionSql('p.property_condition', 'p.transaction_type')}`;
