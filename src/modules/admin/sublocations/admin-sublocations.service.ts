@@ -9,6 +9,7 @@ import { City } from '../../../database/entities/city.entity';
 import { Sublocation } from '../../../database/entities/sublocation.entity';
 import { PaginationQueryDto } from '../common/dto/pagination-query.dto';
 import { UpsertSublocationDto } from './dto/upsert-sublocation.dto';
+import { cleanLocalityName, localityKey } from './locality-name';
 
 @Injectable()
 export class AdminSublocationsService {
@@ -110,15 +111,16 @@ export class AdminSublocationsService {
   }
 
   async create(payload: UpsertSublocationDto) {
-    await this.ensureCityExists(payload.data.city_id);
-    await this.ensureUnique(
-      payload.data.city_id,
+    const city = await this.ensureCityExists(payload.data.city_id);
+    const localityName = cleanLocalityName(
       payload.data.locality_name,
+      city.cityName,
     );
+    await this.ensureUnique(city, localityName);
 
     const sublocation = this.sublocationRepository.create({
       cityId: payload.data.city_id,
-      localityName: payload.data.locality_name,
+      localityName,
       postalCode: payload.data.postal_code,
       description: payload.data.description ?? null,
       isActive: payload.data.is_active,
@@ -129,15 +131,15 @@ export class AdminSublocationsService {
 
   async update(id: number, payload: UpsertSublocationDto) {
     const sublocation = await this.getSublocation(id);
-    await this.ensureCityExists(payload.data.city_id);
-    await this.ensureUnique(
-      payload.data.city_id,
+    const city = await this.ensureCityExists(payload.data.city_id);
+    const localityName = cleanLocalityName(
       payload.data.locality_name,
-      id,
+      city.cityName,
     );
+    await this.ensureUnique(city, localityName, sublocation);
 
     sublocation.cityId = payload.data.city_id;
-    sublocation.localityName = payload.data.locality_name;
+    sublocation.localityName = localityName;
     sublocation.postalCode = payload.data.postal_code;
     sublocation.description = payload.data.description ?? null;
     sublocation.isActive = payload.data.is_active;
@@ -169,34 +171,46 @@ export class AdminSublocationsService {
     return sublocation;
   }
 
-  private async ensureCityExists(cityId: number): Promise<void> {
+  private async ensureCityExists(cityId: number): Promise<City> {
     const city = await this.cityRepository.findOne({
       where: { id: cityId, isActive: 1 },
     });
     if (!city) {
       throw new NotFoundException('Active city not found');
     }
+    return city;
   }
 
+  /**
+   * Refuses a name another locality of the city already has, once case,
+   * spaces and punctuation are ignored ("JP Nagar" vs "J. P. Nagar,"). An
+   * edit that keeps a record's own name passes even if an older duplicate
+   * exists, so such records can still be edited and merged.
+   */
   private async ensureUnique(
-    cityId: number,
+    city: City,
     localityName: string,
-    excludedId?: number,
+    current?: Sublocation,
   ): Promise<void> {
-    const query = this.sublocationRepository
-      .createQueryBuilder('sublocation')
-      .where('sublocation.cityId = :cityId', { cityId })
-      .andWhere('LOWER(sublocation.localityName) = LOWER(:localityName)', {
-        localityName,
-      });
-
-    if (excludedId) {
-      query.andWhere('sublocation.id != :excludedId', { excludedId });
-    }
-
-    if (await query.getExists()) {
+    const key = localityKey(localityName, city.cityName);
+    const keepsOwnName =
+      !!current &&
+      current.cityId === city.id &&
+      localityKey(current.localityName, city.cityName) === key;
+    const others = await this.sublocationRepository.find({
+      where: { cityId: city.id },
+      select: { id: true, localityName: true },
+    });
+    const clash = others.find(
+      (other) =>
+        other.id !== current?.id &&
+        (other.localityName.toLowerCase() === localityName.toLowerCase() ||
+          (!keepsOwnName &&
+            localityKey(other.localityName, city.cityName) === key)),
+    );
+    if (clash) {
       throw new ConflictException(
-        'This sublocation already exists for the selected city',
+        `"${clash.localityName}" already exists for the selected city`,
       );
     }
   }
