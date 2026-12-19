@@ -1,5 +1,13 @@
 import { validateRobotsPolicy, cleanSeoText, decodeSeoEntities, usableArea } from './seo-quality';
 import { resolveCanonical } from './canonical';
+import {
+  CITY_INDEX_MIN,
+  LOCALITY_MIN,
+  PROJECT_STATUSES,
+  PROJECT_STATUS_PATH,
+  projectStatusCopy,
+  type ProjectStatusFacts,
+} from './project-status-copy';
 import { listingCopy, ListingFacts } from './listing-copy';
 import {
   BadRequestException,
@@ -1374,6 +1382,11 @@ export class SeoEngineService {
         return { redirect: destination };
       }
     }
+    if (PROJECT_STATUS_PATH.test(path)) {
+      const page = (await this.projectStatusPages()).get(path);
+      if (!page) throw new NotFoundException('No such project status page');
+      return page.snapshot;
+    }
     let config = hydrate(
       await this.one('SELECT * FROM seo_configs WHERE public_path=?', [path]),
     );
@@ -2561,6 +2574,115 @@ export class SeoEngineService {
   }
 
   /** Rent road and use hubs with enough live listings to be indexed. */
+  private statusPagesCopy?: { expires: number; value: Map<string, any> };
+  /**
+   * Every project status page that exists ("new-launch-projects-in-chennai",
+   * "ready-to-move-projects-in-kalapatti-coimbatore"), keyed by path, with its
+   * resolved snapshot. City pages need one project, locality pages LOCALITY_MIN.
+   */
+  async projectStatusPages(): Promise<Map<string, any>> {
+    if (this.statusPagesCopy && this.statusPagesCopy.expires > Date.now()) return this.statusPagesCopy.value;
+    const rows: any[] = await this.db.query(`SELECT p.id,p.city,p.sublocation,p.possession_status AS status,p.project_type AS type,p.builder_name AS builder,p.updated_at,
+      (SELECT MIN(u.price) FROM project_units u WHERE u.project_id=p.id AND (u.status='available' OR p.status='booked') AND u.listing_mode='sale' AND u.price>=100000) AS lo,
+      (SELECT MAX(u.price) FROM project_units u WHERE u.project_id=p.id AND (u.status='available' OR p.status='booked') AND u.listing_mode='sale' AND u.price>=100000) AS hi
+      FROM projects p JOIN cities ct ON LOWER(ct.city_name)=LOWER(p.city) AND ct.is_active=1
+      WHERE p.status IN ('published','booked') AND p.possession_status IS NOT NULL`);
+    type Group = { status: string; city: string; locality: string; rows: any[] };
+    const groups = new Map<string, Group>();
+    for (const row of rows) {
+      const city = String(row.city).trim();
+      const locality = row.sublocation ? displayName(localityLabel(String(row.sublocation), city)) : '';
+      const keys: [string, string][] = [[`${row.status}|${slug(city)}`, '']];
+      if (locality && slug(locality) !== slug(city)) keys.push([`${row.status}|${slug(city)}|${slug(locality)}`, locality]);
+      for (const [key, loc] of keys) {
+        const group = groups.get(key) ?? { status: String(row.status), city, locality: loc, rows: [] as any[] };
+        group.rows.push(row);
+        groups.set(key, group);
+      }
+    }
+    const pathOf = (g: Group) =>
+      `/${PROJECT_STATUSES.find((s) => s.status === g.status)!.slug}-projects-in-${g.locality ? slug(g.locality) + '-' : ''}${slug(g.city)}`;
+    const live = [...groups.values()].filter((g) =>
+      PROJECT_STATUSES.some((s) => s.status === g.status) && g.rows.length >= (g.locality ? LOCALITY_MIN : 1));
+    const byPath = new Map(live.map((g) => [pathOf(g), g]));
+    const value = new Map<string, any>();
+    for (const [path, g] of byPath) {
+      const typeCounts = new Map<string, number>();
+      for (const r of g.rows) {
+        const label = TYPE_LABELS[r.type] || 'Projects';
+        typeCounts.set(label, (typeCounts.get(label) || 0) + 1);
+      }
+      const prices = g.rows.flatMap((r) => [Number(r.lo), Number(r.hi)]).filter((n) => n > 0);
+      const localities = g.locality
+        ? []
+        : live
+            .filter((o) => o.locality && o.status === g.status && slug(o.city) === slug(g.city))
+            .map((o): [string, number] => [o.locality, o.rows.length]);
+      const topLocalities = g.locality
+        ? []
+        : (() => {
+            const counts = new Map<string, number>();
+            for (const r of g.rows) {
+              const name = r.sublocation ? displayName(localityLabel(String(r.sublocation), g.city)) : '';
+              if (name && slug(name) !== slug(g.city)) counts.set(name, (counts.get(name) || 0) + 1);
+            }
+            return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5);
+          })();
+      const facts: ProjectStatusFacts = {
+        status: g.status as ProjectStatusFacts['status'],
+        city: g.city,
+        locality: g.locality,
+        total: g.rows.length,
+        builders: new Set(g.rows.map((r) => String(r.builder || '').trim().toLowerCase()).filter(Boolean)).size,
+        minPrice: prices.length ? Math.min(...prices) : null,
+        maxPrice: prices.length ? Math.max(...prices) : null,
+        types: [...typeCounts].sort((a, b) => b[1] - a[1]),
+        topLocalities,
+      };
+      const copy = projectStatusCopy(facts);
+      const statusLabel = (st: string) => PROJECT_STATUSES.find((s) => s.status === st)!.label;
+      const samePlace = (st: string) =>
+        [...byPath].find(([, o]) => o.status === st && slug(o.city) === slug(g.city) && slug(o.locality) === slug(g.locality));
+      const place = g.locality ? `${g.locality}, ${g.city}` : g.city;
+      const stages = PROJECT_STATUSES.filter((s) => s.status !== g.status)
+        .map((s) => samePlace(s.status))
+        .filter((hit): hit is [string, Group] => Boolean(hit))
+        .map(([href, o]) => ({ label: `${statusLabel(o.status)} Projects in ${place}`, href }));
+      const cityHub = slug(g.city) === 'coimbatore' ? '/projects' : `/new-projects-in-${slug(g.city)}`;
+      const nearby = [...byPath]
+        .filter(([p, o]) => p !== path && o.status === g.status && slug(o.city) === slug(g.city))
+        .sort((a, b) => (a[1].locality ? 1 : 0) - (b[1].locality ? 1 : 0) || b[1].rows.length - a[1].rows.length)
+        .slice(0, 8)
+        .map(([href, o]) => ({ label: `${statusLabel(o.status)} Projects in ${o.locality || o.city}`, href }));
+      const related = [
+        { title: 'Other stages', links: [...stages, { label: `All New Projects in ${g.city}`, href: cityHub }] },
+        ...(nearby.length ? [{ title: g.locality ? `More in ${g.city}` : 'By locality', links: nearby }] : []),
+      ];
+      const updated = g.rows.reduce((max, r) => (r.updated_at > max ? r.updated_at : max), g.rows[0].updated_at);
+      value.set(path, {
+        updated_at: updated,
+        indexable: g.locality ? true : g.rows.length >= CITY_INDEX_MIN,
+        snapshot: {
+          scope: 'project_status',
+          path,
+          meta_title: copy.meta_title,
+          meta_description: copy.meta_description,
+          h1: copy.h1,
+          intro_content: copy.intro,
+          faqs: copy.faqs,
+          robots_index: g.locality ? true : g.rows.length >= CITY_INDEX_MIN,
+          robots_follow: true,
+          canonical_type: 'self',
+          canonical_url: SITE + path,
+          project_status: { status: g.status, city: g.city, locality: g.locality, total: g.rows.length, localities },
+          related,
+        },
+      });
+    }
+    this.statusPagesCopy = { expires: Date.now() + 60_000, value };
+    return value;
+  }
+
   async rentHubPaths(): Promise<string[]> {
     const rows = await this.db.query(
       `SELECT p.city,p.property_type,p.road_name,d.property_use,
@@ -2640,6 +2762,8 @@ export class SeoEngineService {
       const hubs = await this.rentHubPaths();
       for (const path of new Set<string>([...automatic, ...resale, ...hubs]))
         entries.push({ path });
+      for (const [path, page] of await this.projectStatusPages())
+        if (page.indexable) entries.push({ path, updated_at: page.updated_at });
     } else throw new NotFoundException('Unknown sitemap');
     if (group === 'projects' || group.startsWith('properties-')) {
       const scope = group === 'projects' ? 'project' : 'property';

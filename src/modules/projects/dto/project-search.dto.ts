@@ -26,7 +26,7 @@ export class ProjectSearchQueryDto {
   maxPrice?: number;
 
   @IsOptional()
-  @IsIn(['under_construction', 'ready_to_move'])
+  @IsIn(['new_launch', 'under_construction', 'ready_to_move'])
   possession?: string;
 
   @IsOptional()
