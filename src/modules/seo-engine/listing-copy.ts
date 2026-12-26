@@ -38,7 +38,8 @@ export type ListingCopy = {
 };
 
 const SUFFIX = ' | Majestan Realty';
-const TITLE_MAX = 60;
+// Whole title, brand included; longer ones drop the brand.
+const TITLE_MAX = 70;
 const DESCRIPTION_MAX = 160;
 
 const list = (parts: string[]) =>
@@ -81,7 +82,7 @@ export function listingCopy(f: ListingFacts): ListingCopy {
     ? `₹${Math.round(Number(f.avgPriceSqft)).toLocaleString('en-IN')}`
     : '';
 
-  const meta_title = heading.length <= TITLE_MAX ? heading + SUFFIX : heading;
+  const meta_title = heading.length + SUFFIX.length <= TITLE_MAX ? heading + SUFFIX : heading;
 
   // Description: count first, then price range, then the call to action;
   // trailing clauses go first when the text is too long.

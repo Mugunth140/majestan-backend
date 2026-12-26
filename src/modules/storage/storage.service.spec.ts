@@ -274,3 +274,25 @@ describe('StorageService.processCoverImage', () => {
     consoleSpy.mockRestore();
   });
 });
+
+describe('StorageService.processAndUploadImage', () => {
+  const OLD_ENV = { ...process.env };
+  afterEach(() => {
+    process.env = { ...OLD_ENV };
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    [true, 'uploads/properties/1-plan.webp'],
+    [false, 'uploads/temp/1-plan.jpg'],
+  ])('when the temp file is gone and a converted copy exists=%s, returns %s', async (exists, expected) => {
+    process.env.R2_PUBLIC_URL = 'https://cdn.example';
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 404, statusText: 'Not Found' }) as any;
+    const svc = new StorageService({ get: () => undefined } as any);
+    const existsFn = jest.fn().mockResolvedValue(exists);
+    (svc as any).s3Client = { exists: existsFn };
+    await expect(svc.processAndUploadImage('uploads/temp/1-plan.jpg')).resolves.toBe(expected);
+    expect(existsFn).toHaveBeenCalledWith('uploads/properties/1-plan.webp');
+  });
+});

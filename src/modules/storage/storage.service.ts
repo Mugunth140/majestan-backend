@@ -278,6 +278,9 @@ export class StorageService {
     
     const baseUrl = publicUrl.endsWith('/') ? publicUrl.slice(0, -1) : publicUrl;
     const fileUrl = `${baseUrl}/${originalKey}`;
+    // Final key: uploads/temp/x.jpg becomes uploads/properties/x.webp
+    const filename = originalKey.split('/').pop() || Date.now().toString();
+    const finalKey = `uploads/properties/${filename.replace(/\.[^/.]+$/, '')}.webp`;
 
     // Compress, webp, and watermark.
     // Watermark is barely-visible by design: the SVG itself is solid black
@@ -295,10 +298,6 @@ export class StorageService {
         throw new Error('Imgproxy returned empty body');
       }
 
-      // Construct new key: move from uploads/temp/ to uploads/properties/ and change extension to .webp
-      const filename = originalKey.split('/').pop() || Date.now().toString();
-      const finalKey = `uploads/properties/${filename.replace(/\.[^/.]+$/, "")}.webp`;
-
       // Read as Blob — Bun S3Client accepts Blob natively without a JS-side buffer copy
       const blob = await response.blob();
       await this.s3Client.write(finalKey, blob, {
@@ -311,6 +310,9 @@ export class StorageService {
       return finalKey;
     } catch (err) {
       console.error(`[StorageService] Failed to process image ${originalKey} via imgproxy`, err);
+      // An editor saved twice sends the temp key again after the first save
+      // converted and deleted it: use the converted copy, not the dead temp URL.
+      if (await this.s3Client.exists(finalKey).catch(() => false)) return finalKey;
       // Fallback: if imgproxy fails, just use the original temp file
       return originalKey;
     }

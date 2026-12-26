@@ -122,6 +122,11 @@ describe('listingCopy', () => {
     );
   });
 
+  it('drops the brand when the whole title would pass 70 characters', () => {
+    const c = listingCopy(facts({ typeLabel: 'Independent Houses', locality: 'Nehru Nagar West', city: 'Coimbatore' }));
+    expect(c.meta_title).toBe('Independent Houses for Sale in Nehru Nagar West, Coimbatore');
+  });
+
   it('faqs_match_facts', () => {
     const c = listingCopy(
       facts({
