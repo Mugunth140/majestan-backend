@@ -37,6 +37,11 @@ const toFaqRow = (f: { question: string; answer: string; section?: string }, pro
   sortOrder: index,
 });
 
+/** The project's own page expires at once; pages that list it refresh in the background. */
+const projectChange = (project: Pick<Project, "canonicalSlug" | "slug">) => ({
+  slug: project.canonicalSlug || project.slug,
+});
+
 @Injectable()
 export class AdminProjectsService {
   constructor(
@@ -284,7 +289,7 @@ export class AdminProjectsService {
       saved.canonicalSlug = `${saved.slug}-${projectCode.toLowerCase()}`;
       await queryRunner.manager.save(Project, saved);
       await queryRunner.commitTransaction();
-      void revalidatePublicInventory({ tag: "public-inventory" });
+      void revalidatePublicInventory(projectChange(saved));
       if (pendingFloorPlanKeys.length) this.storageService.deleteFiles(pendingFloorPlanKeys).catch(() => {});
       this.searchService.indexProject(saved.id).catch(() => {});
       return this.findOrFail(saved.id);
@@ -458,10 +463,11 @@ export class AdminProjectsService {
         }
       }
       await queryRunner.commitTransaction();
-      void revalidatePublicInventory({ tag: "public-inventory" });
+      const saved = await this.findOrFail(id);
+      void revalidatePublicInventory(projectChange(saved));
       if (pendingFloorPlanKeys.length) this.storageService.deleteFiles(pendingFloorPlanKeys).catch(() => {});
       this.searchService.indexProject(id).catch(() => {});
-      return this.findOrFail(id);
+      return saved;
     } catch (err) {
       await queryRunner.rollbackTransaction();
       throw err;
@@ -471,18 +477,18 @@ export class AdminProjectsService {
   }
 
   async updateStatus(id: number, status: string) {
-    await this.findOrFail(id);
+    const project = await this.findOrFail(id);
     await this.projectRepository.update(id, { status: status as any });
     this.searchService.indexProject(id).catch(() => {});
-    void revalidatePublicInventory({ tag: "public-inventory" });
+    void revalidatePublicInventory(projectChange(project));
     return this.findOrFail(id);
   }
 
   async remove(id: number) {
-    await this.findOrFail(id);
+    const project = await this.findOrFail(id);
     await this.projectRepository.delete(id);
     this.searchService.deleteProject(id).catch(() => {});
-    void revalidatePublicInventory({ tag: "public-inventory" });
+    void revalidatePublicInventory(projectChange(project));
     return { deleted: true };
   }
 

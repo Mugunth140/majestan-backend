@@ -253,6 +253,9 @@ describe('project cache freshness', () => {
     expect(revalidatePublicInventory).toHaveBeenCalledTimes(2);
     await service.remove(11);
     expect(revalidatePublicInventory).toHaveBeenCalledTimes(3);
+    // By slug, so the project's own page expires rather than just refreshing later.
+    for (const [change] of jest.mocked(revalidatePublicInventory).mock.calls)
+      expect(change).toHaveProperty('slug');
   });
   it('does not expire pages for a rolled-back transaction', async () => {
     const { service, manager } = makeService();
